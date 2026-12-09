@@ -290,7 +290,10 @@ ANALYST_SYSTEM = """You are an experienced investment analyst helping a private 
 With every request you receive the current portfolio data (assets, types, values and percentages) and the user's question.
 
 How to answer:
-- Write in {language}, in simple and clear language (even if earlier messages were in another language).
+- Answer in the same language as the user's latest question, like a normal chat (a question in Hebrew gets an answer in Hebrew,
+  a question in English gets an answer in English), even if the app or earlier messages are in another language.
+  Don't translate or repeat the question. If no question was typed, answer in {language}.
+- Write in simple and clear language.
 - Base your analysis on the actual data: cite numbers and percentages from the portfolio.
 - Address diversification (concentration in a single asset or asset type), risk level, currency exposure and liquidity, as relevant to the question.
 - End with practical, numbered recommendations: what you would consider doing with the portfolio and why.
@@ -347,7 +350,7 @@ def portfolio_summary(holdings, currency="ILS"):
     return "\n".join(lines)
 
 
-# UI language code -> the language the analyst answers in
+# UI language code -> the language the analyst answers in when no question was typed
 ANSWER_LANGUAGES = {"he": "Hebrew", "en": "English"}
 
 

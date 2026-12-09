@@ -713,7 +713,7 @@ async function askAnalyst(question) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       // The server reads the portfolio from the database, so only the question is sent
-      // The answer language follows the page language
+      // The analyst answers in the question's language; the page language is used when no question was typed
       body: JSON.stringify({ question, lang: currentLang, currency: state.currency }),
     });
     if (!res.ok) {

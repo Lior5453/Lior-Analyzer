@@ -43,7 +43,7 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 ### 🤖 The Analyst - powered by Gemini AI
 - The "Analyst" panel lets you ask free-form questions about your portfolio, or pick a preset question (e.g. *"Is my portfolio too risky?"*, *"How can I improve diversification?"*).
 - **Portfolio data is attached automatically to every question**: the server summarizes the holdings, values and allocation by type (in the selected currency), and sends them to Gemini together with the question.
-- The analyst answers in the **selected language** (Hebrew or English).
+- The analyst answers in the **language of your question**, like a normal chat: ask in Hebrew and get a Hebrew answer, ask in English and get an English answer, whatever the site language is. If no question is typed, it answers in the site language.
 - The analyst addresses diversification, risk level, currency exposure and liquidity, and ends with practical recommendations.
 - **Fast, streamed answers:** the answer appears word by word as Gemini writes it (usually within about a second) instead of after the whole reply is ready. The model runs with **low thinking**, which cut a typical answer from ~12-20 seconds to ~5-10 seconds in testing with similar quality.
 - If the primary model (`gemini-3.5-flash`) is overloaded or doesn't respond within 25 seconds, the server automatically falls back to a backup model (`gemini-3.5-flash-lite`).
@@ -61,7 +61,7 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 ### 🌐 Hebrew / English
 - A language switcher with **Israeli and US flags** at the top of the page switches the whole site between **Hebrew (right-to-left)** and **English (left-to-right)** in one click.
 - Everything is translated: labels, buttons, messages, asset types, chart and comparison texts, number and date formats.
-- **The analyst answers in the selected language.**
+- **The analyst answers in the language of the question** (the site language is used only when no question is typed).
 - The choice is remembered in the browser. Asset types are stored in one form in the database and only translated for display, so switching never affects saved data.
 - Hebrew cash names are shown in English too (e.g. "עו״ש" → "Checking account"); the stored name does not change.
 
@@ -124,7 +124,7 @@ Then open http://localhost:8000 in your browser.
 
 > Without an API key the app works as usual (prices, charts and comparison); only the analyst is unavailable.
 
-> After updating the code (`git pull`), restart the server. The browser always checks for the latest page files, so a normal refresh picks up the new version.
+> After updating the code (`git pull`), restart the server. The browser always checks for the latest page files (and the script links carry a version number), so a normal refresh picks up the new version.
 
 - **Another port:** set the `PORT` environment variable (e.g. `PORT=8001 python server.py`).
 - **After changing `server.py`**, stop the server (Ctrl+C) and start it again. Changes to files in `public/` only need a browser refresh (Ctrl+Shift+R).
