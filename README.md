@@ -90,7 +90,7 @@ Requirements: Python 3.10+
 pip install -r requirements.txt
 ```
 
-Create a `.env` file (based on `.env.example`) with a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey):
+Create a `.env` file in the project folder with a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey):
 
 ```
 GEMINI_API_KEY=your-key-here
@@ -151,11 +151,10 @@ Portfolio-Analyzer/
 ├── data/                # Created at runtime - SQLite database portfolio.db (not committed)
 ├── server.py            # Python server: static files, REST API, SQLite data layer, Gemini & Yahoo Finance
 ├── requirements.txt     # Python dependencies
-├── .env.example         # Template for your .env file (API key settings)
 └── .gitignore
 ```
 
-> `.env` holds your private API key and is never committed - only `.env.example` (an empty template) is in the repo.
+> `.env` holds your private API key and is never committed.
 
 ## Tech Stack
 
