@@ -5,15 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Portfolio Analyzer</title>
   <link rel="stylesheet" href="styles.css?v=5">
-  <script>
-    // Set the page direction before first paint, so an English page doesn't flash right-to-left
-    try {
-      if (localStorage.getItem("portfolio-lang") === "en") {
-        document.documentElement.lang = "en";
-        document.documentElement.dir = "ltr";
-      }
-    } catch {}
-  </script>
+  <!-- Sets the page direction before first paint, so an English page doesn't flash right-to-left -->
+  <script src="preload.js?v=5"></script>
 </head>
 <body>
   <!-- All visible text comes from public/locales/<lang>.json, filled in by i18n.js (data-i18n attributes) and app.js -->

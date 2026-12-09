@@ -36,7 +36,9 @@ import json
 import math
 import os
 import secrets
+import signal
 import sqlite3
+import sys
 import threading
 import time
 import urllib.error
@@ -49,7 +51,6 @@ from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types as genai_types
 
-PORT = int(os.environ.get("PORT", 8000))
 HERE = os.path.dirname(os.path.abspath(__file__))
 PUBLIC_DIR = os.path.join(HERE, "public")  # only this folder is served to the browser
 DB_PATH = os.path.join(HERE, "data", "portfolio.db")
@@ -107,6 +108,12 @@ def load_env_file():
 
 load_env_file()
 
+PORT = int(os.environ.get("PORT", 8000))
+# On your computer the server listens only to the computer itself (127.0.0.1). On Render (which sets
+# RENDER=true) it listens on all addresses, so Render's proxy can reach it. HOST overrides both.
+HOST = os.environ.get("HOST") or ("0.0.0.0" if os.environ.get("RENDER") else "127.0.0.1")
+IS_PUBLIC = HOST not in ("127.0.0.1", "localhost", "::1")
+
 
 # ======================================================================
 # Sign-in (Google) - settings and helpers
@@ -119,13 +126,18 @@ GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
 AUTH_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
 # The site's public address. Google sends users back to PUBLIC_URL/auth/callback after sign-in,
 # so this exact address must also be listed in the Google OAuth client's "Authorized redirect URIs".
-PUBLIC_URL = os.environ.get("PUBLIC_URL", f"http://localhost:{PORT}").strip().rstrip("/")
+# On Render it defaults to the address Render gives the service (RENDER_EXTERNAL_URL).
+PUBLIC_URL = (os.environ.get("PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL")
+              or f"http://localhost:{PORT}").strip().rstrip("/")
 REDIRECT_URI = f"{PUBLIC_URL}/auth/callback"
 SECURE_COOKIES = PUBLIC_URL.startswith("https://")  # cookies are sent only over HTTPS on the real site
 # The site owner's Google email. On their first sign-in they get the portfolio saved before accounts existed.
 OWNER_EMAIL = os.environ.get("OWNER_EMAIL", "").strip().lower()
-# Optional invite list: comma-separated emails allowed to sign in. Empty = anyone with a Google account.
+# Who may sign in: the owner, the emails in ALLOWED_EMAILS (comma-separated), and - only when
+# OPEN_SIGNUPS=true - anyone with a Google account. Closed by default, so the site is never
+# opened to everyone by mistake.
 ALLOWED_EMAILS = {e.strip().lower() for e in os.environ.get("ALLOWED_EMAILS", "").split(",") if e.strip()}
+OPEN_SIGNUPS = os.environ.get("OPEN_SIGNUPS", "").strip().lower() in ("1", "true", "yes")
 
 SESSION_COOKIE = "session"
 STATE_COOKIE = "oauth_state"
@@ -188,8 +200,23 @@ def google_identity(code, nonce):
 
 
 def is_allowed(email):
-    """Whether this email may sign in (the invite list, when set, always includes the owner)."""
-    return not ALLOWED_EMAILS or email in ALLOWED_EMAILS or (OWNER_EMAIL and email == OWNER_EMAIL)
+    """Whether this email may sign in: open sign-ups, the invite list, or the owner."""
+    return OPEN_SIGNUPS or email in ALLOWED_EMAILS or bool(OWNER_EMAIL and email == OWNER_EMAIL)
+
+
+def check_public_settings():
+    """Stops a server that listens publicly (e.g. on Render) unless it is safe to run.
+
+    Without Google sign-in, everyone would share one portfolio; without DATABASE_URL, the data
+    would be lost on every restart (a free cloud server has no lasting disk).
+    """
+    missing = [name for name, ok in [
+        ("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET", AUTH_ENABLED),
+        ("DATABASE_URL", bool(os.environ.get("DATABASE_URL", "").strip())),
+        ("PUBLIC_URL (https://...)", PUBLIC_URL.startswith("https://")),
+    ] if not ok]
+    if IS_PUBLIC and missing:
+        raise SystemExit(f"Refusing to listen on {HOST}: set {', '.join(missing)} first (see README, Deploy to Render).")
 
 
 # ======================================================================
@@ -1024,6 +1051,19 @@ def make_cookie(name, value, max_age, path="/"):
     return "; ".join(parts)
 
 
+# Sent with every response. The Content-Security-Policy lets the page load scripts, styles and data
+# only from this site (no inline or outside scripts), and no other site may show it in a frame.
+SECURITY_HEADERS = [
+    ("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; "
+                                "form-action 'self'; frame-ancestors 'none'"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "same-origin"),
+]
+if SECURE_COOKIES:  # served over HTTPS: browsers must always use HTTPS for this site
+    SECURITY_HEADERS.append(("Strict-Transport-Security", "max-age=31536000"))
+
 # Endpoints that work without signing in
 PUBLIC_PATHS = {"/api/status", "/auth/logout"}
 
@@ -1062,11 +1102,26 @@ class Handler(SimpleHTTPRequestHandler):
         # (API and sign-in replies set their own Cache-Control.)
         if not self.path.startswith(("/api/", "/auth/")):
             self.send_header("Cache-Control", "no-cache")
+        for name, value in SECURITY_HEADERS:
+            self.send_header(name, value)
         super().end_headers()
+
+    def list_directory(self, path):
+        """Folders under public/ are never listed."""
+        self.send_error(404)
+
+    def log_message(self, format, *args):
+        """Logs requests without their query strings, which can hold sign-in codes."""
+        if args and isinstance(args[0], str):
+            args = (args[0].split("?", 1)[0],) + args[1:]
+        super().log_message(format, *args)
 
     # ---------- Routing ----------
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/healthz":
+            # Render's health check. It doesn't touch the database, so it never wakes Neon up.
+            return self.send_json(200, {"ok": True})
         if parsed.path.startswith("/auth/"):
             return self.handle_auth(parsed)
         if not parsed.path.startswith("/api/"):
@@ -1375,6 +1430,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    check_public_settings()
     try:
         init_db()
     except DB_ERRORS as e:
@@ -1383,5 +1439,7 @@ if __name__ == "__main__":
                          "Check DATABASE_URL in your .env file (or remove it to use the local SQLite file).")
     print(f"Database: {describe_database()}")
     print("Sign-in: Google" if AUTH_ENABLED else "Sign-in: off (local mode - one user, no sign-in)")
-    print(f"Serving on http://localhost:{PORT}")
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    print(f"Serving on {PUBLIC_URL}" + (f" (listening on {HOST}:{PORT})" if IS_PUBLIC else ""))
+    # Render stops the server with SIGTERM on every deploy: exit cleanly (closing database connections)
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(0))
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
