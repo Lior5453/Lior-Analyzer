@@ -63,6 +63,8 @@
 }
 
 * { box-sizing: border-box; }
+/* Hidden until app.js has loaded the translations and filled in the page text */
+html:not(.ready) body { visibility: hidden; }
 body {
   margin: 0;
   background: var(--bg);
@@ -165,6 +167,8 @@ button { font: inherit; cursor: pointer; border-radius: 8px; }
 /* Compact holdings table at every width, so it fits its column without scrolling */
 #holdings-table th, #holdings-table td { padding: 8px 4px; }
 #holdings-table td:nth-child(2) { white-space: normal; } /* long type names wrap */
+/* Long asset names wrap too, so the edit / delete buttons always stay visible */
+#holdings-table td:first-child { white-space: normal; overflow-wrap: anywhere; min-width: 6em; }
 #holdings-table .row-actions { flex-direction: column; align-items: flex-end; gap: 0; }
 #holdings-table .icon-btn { padding: 2px 4px; }
 table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }

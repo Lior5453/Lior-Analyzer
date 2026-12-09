@@ -11,13 +11,13 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 ### 📈 Real-time prices
 - Prices for stocks, ETFs, crypto and more are fetched **in real time from the Yahoo Finance API** (`query1.finance.yahoo.com`).
 - Any Yahoo symbol is supported: US stocks (`AAPL`, `SPY`), Tel Aviv Stock Exchange (`TEVA.TA`), crypto (`BTC-USD`) and more.
-- **Automatic conversion to ILS (₪)** using the latest exchange rate (also from Yahoo). TASE shares priced in agorot are converted to shekels. Prices are stored in ILS and can be displayed in USD (see below).
+- **Automatic conversion to ILS (₪)** using the latest exchange rate (also from Yahoo). Prices quoted in a currency's minor unit are converted: TASE shares in agorot, London shares in pence (GBp), Johannesburg shares in cents. Prices are stored in ILS and can be displayed in USD (see below).
 - 60-second server-side cache to avoid overloading the data source.
 
 ### 🧩 Layout
 - Three columns side by side on wide screens (1280px and up): **holdings** (add an asset + table, the widest column), **chart**, and **the analyst**.
 - Medium screens: holdings and chart side by side, the analyst below at full width.
-- The holdings table is compact (stacked edit / delete buttons, long type names wrap). If it is still wider than its column, for example with a very long asset name, it scrolls sideways inside its card - the page itself never does.
+- The holdings table is compact (stacked edit / delete buttons, long asset and type names wrap), so the edit / delete buttons always stay visible. If it is ever wider than its column it scrolls sideways inside its card - the page itself never does.
 - Phones: one column; the holdings table also hides quantity and price (shown when editing), and the page never scrolls sideways.
 
 ### 🍩 Portfolio allocation chart
@@ -32,12 +32,13 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 - **Bond funds** such as `BND`, `AGG` or `TLT` are ETFs that hold bonds, so they are detected as ETFs - change the type to "bonds" manually.
 - **Cash** has its own form: a free-text name (e.g. a bank account) and a single amount in the selected currency, with no market lookup. It is stored in ILS.
 - Assets that are not on Yahoo (e.g. Israeli mutual funds) can be added with a manually entered price.
+- Types are stored as codes (`stocks`, `bonds`, `etf`, `mutual_fund`, `crypto`, `cash`, `other`) and translated only for display. Databases from older versions, which stored the Hebrew names, are converted automatically when the server starts.
 
 ### 📊 Performance comparison vs. SPY / QQQM
 - A **"Compare"** view in the chart card answers: *would I have done better with 100% in SPY or 100% in QQQM?*
 - A line chart of cumulative returns for **your portfolio**, **100% SPY** and **100% QQQM**, over **1 month, 6 months, 1 year or 5 years**, with a one-line summary (e.g. *"Over the last year, your portfolio returned +6.1% – less than SPY (+6.9%) and more than QQQM (+4.5%)."*).
 - Hover the chart to see all three returns on any date.
-- How it is calculated: the **current holdings** are assumed to be held for the whole period, and the same starting amount is put entirely into SPY or QQQM. Prices come from Yahoo Finance history, are **dividend-adjusted** (total return) and calculated in the **selected currency** (ILS or USD) with the historical exchange rate - so the returns are what an investor in that currency would see. Assets with no price history (e.g. cash) keep a constant ILS value.
+- How it is calculated: the **current holdings** are assumed to be held for the whole period, and the same starting amount is put entirely into SPY or QQQM. Prices come from Yahoo Finance history, are **dividend-adjusted** (total return) and calculated in the **selected currency** (ILS or USD) with the historical exchange rate - so the returns are what an investor in that currency would see. Cash, and assets with no price history, keep a constant ILS value (cash names are never looked up on Yahoo).
 - This is a backtest of today's allocation, not your actual profit (purchase dates and prices are not tracked yet).
 
 ### 🤖 The Analyst - powered by Gemini AI
@@ -62,7 +63,8 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 - A language switcher with **Israeli and US flags** at the top of the page switches the whole site between **Hebrew (right-to-left)** and **English (left-to-right)** in one click.
 - Everything is translated: labels, buttons, messages, asset types, chart and comparison texts, number and date formats.
 - **The analyst answers in the language of the question** (the site language is used only when no question is typed).
-- The choice is remembered in the browser. Asset types are stored in one form in the database and only translated for display, so switching never affects saved data.
+- The choice is remembered in the browser. Asset types are stored as language-neutral codes and only translated for display, so switching never affects saved data.
+- The analyst's answer follows its own language's direction: a Hebrew answer reads right-to-left even on the English page, and the other way around.
 - Hebrew cash names are shown in English too (e.g. "עו״ש" → "Checking account"); the stored name does not change.
 
 ### 💱 Shekels / dollars
@@ -136,7 +138,7 @@ Then open http://localhost:8000 in your browser.
 | Table | Columns |
 |-------|---------|
 | `portfolios` | `id` (PK), `name`, `created_at` |
-| `holdings` | `id` (PK), `portfolio_id` (FK → portfolios), `symbol`, `asset_type`, `quantity`, `unit_price` |
+| `holdings` | `id` (PK), `portfolio_id` (FK → portfolios), `symbol`, `asset_type` (type code, e.g. `etf`), `quantity`, `unit_price` |
 | `chat_messages` | `id` (PK), `portfolio_id` (FK → portfolios), `role` (`user` \| `assistant`), `content`, `created_at` |
 
 A **"Default Portfolio"** is created automatically on first run. `unit_price` is the last known price in ILS (from Yahoo Finance or entered manually).
@@ -164,7 +166,10 @@ Portfolio-Analyzer/
 ├── public/              # Front end (the only folder served to the browser)
 │   ├── index.html       # Page structure
 │   ├── styles.css       # Styling (light and dark mode)
-│   ├── i18n.js          # Hebrew / English translations and language switching
+│   ├── locales/
+│   │   ├── he.json      # All Hebrew UI text
+│   │   └── en.json      # All English UI text
+│   ├── i18n.js          # Loads the translation files and switches language
 │   └── app.js           # Client-side logic: holdings, charts, currency, API calls
 ├── docs/
 │   └── screenshot.png   # Screenshot used in this README
@@ -176,6 +181,17 @@ Portfolio-Analyzer/
 ```
 
 > `.env` holds your private API key and is never committed - only `.env.example` (an empty template) is in the repo.
+
+## Code Conventions
+
+- All code, identifiers and comments are in **English**. The code files (`.py`, `.js`, `.html`, `.css`) contain no Hebrew at all.
+- **All user-facing text lives in the translation files** `public/locales/he.json` and `public/locales/en.json`, which hold text only. `index.html` has no text of its own: elements are filled in through `data-i18n` attributes, and `app.js` uses `t("key", ...)` for text it builds at runtime. Placeholders such as `{0}` are replaced with values (e.g. amounts or percentages).
+- To add or change a UI string, edit the same key in both files, then bump `LOCALES_VERSION` in `i18n.js` so browsers load the new version.
+- Data that has a fixed set of values (asset types, currencies, ranges) is stored as English codes and translated only for display. Old Hebrew asset types saved by earlier versions are upgraded automatically, using the labels in `he.json`.
+
+## Testing
+
+After a change, check the main flows in a browser at desktop and phone widths, in both languages: add a holding by symbol (price and type are filled in automatically), add cash, edit, delete, switch to "by type", open "Compare", switch ₪ / $, and ask the analyst a question in Hebrew and in English.
 
 ## Tech Stack
 

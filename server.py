@@ -18,6 +18,7 @@ Data is stored in a local SQLite database (data/portfolio.db).
 """
 import itertools
 import json
+import math
 import os
 import sqlite3
 import time
@@ -36,7 +37,34 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PUBLIC_DIR = os.path.join(HERE, "public")  # only this folder is served to the browser
 DB_PATH = os.path.join(HERE, "data", "portfolio.db")
 DEFAULT_PORTFOLIO_NAME = "Default Portfolio"
-CASH_ASSET_TYPE = "מזומן"  # the "cash" option value used by the UI's asset-type list
+
+# Asset types, as stored in the database: code -> English name (sent to the analyst).
+# The UI shows each type with a translated label (see public/i18n.js).
+ASSET_TYPES = {
+    "stocks": "Stocks",
+    "bonds": "Bonds",
+    "etf": "ETF",
+    "mutual_fund": "Mutual fund",
+    "crypto": "Crypto",
+    "cash": "Cash",
+    "other": "Other",
+}
+CASH_ASSET_TYPE = "cash"
+
+
+def load_legacy_asset_types():
+    """Maps the Hebrew type names stored by older versions to the type codes.
+
+    The old stored values are exactly the Hebrew labels, so the map is read from the Hebrew
+    translation file instead of being repeated here. Used when the database is opened
+    (see migrate_asset_types) and when old browser-saved holdings are imported.
+    """
+    with open(os.path.join(PUBLIC_DIR, "locales", "he.json"), encoding="utf-8") as f:
+        labels = json.load(f)["assetTypes"]
+    return {label: code for code, label in labels.items()}
+
+
+LEGACY_ASSET_TYPES = load_legacy_asset_types()
 
 # Context window: only the last CONTEXT_TURNS turns are sent to Gemini.
 # One turn = one user message + the assistant's reply. The full history stays in the database.
@@ -117,12 +145,21 @@ def get_connection():
 
 
 def init_db():
-    """Creates the tables (if missing) and seeds the default portfolio."""
+    """Creates the tables (if missing), seeds the default portfolio and upgrades old data."""
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     with get_connection() as conn:
         conn.executescript(SCHEMA)
         if conn.execute("SELECT 1 FROM portfolios LIMIT 1").fetchone() is None:
             conn.execute("INSERT INTO portfolios (name) VALUES (?)", (DEFAULT_PORTFOLIO_NAME,))
+        migrate_asset_types(conn)
+
+
+def migrate_asset_types(conn):
+    """Converts asset types saved by older versions (Hebrew names) to the type codes."""
+    conn.executemany(
+        "UPDATE holdings SET asset_type = ? WHERE asset_type = ?",
+        [(code, legacy) for legacy, code in LEGACY_ASSET_TYPES.items()],
+    )
 
 
 def get_default_portfolio_id(conn):
@@ -148,6 +185,7 @@ def get_portfolio():
 
 
 def list_holdings():
+    """Returns the holdings of the default portfolio."""
     return get_portfolio()["holdings"]
 
 
@@ -155,23 +193,29 @@ def validate_holding(data):
     """Validates and normalizes holding fields from a request body. Raises ValueError on bad input."""
     if not isinstance(data, dict):
         raise ValueError("holding must be an object")
-    asset_type = str(data.get("asset_type", "")).strip()[:30]
+    asset_type = str(data.get("asset_type", "")).strip()
+    asset_type = LEGACY_ASSET_TYPES.get(asset_type, asset_type)
+    if asset_type not in ASSET_TYPES:
+        raise ValueError(f"asset_type must be one of: {', '.join(ASSET_TYPES)}")
     symbol = str(data.get("symbol", "")).strip()[:60]
     if asset_type != CASH_ASSET_TYPE:
         symbol = symbol.upper()  # market symbols are uppercase; cash names are free text
+    if not symbol:
+        raise ValueError("symbol is required")
     try:
         quantity = float(data.get("quantity"))
         unit_price = float(data.get("unit_price", 0) or 0)
     except (TypeError, ValueError):
         raise ValueError("quantity and unit_price must be numbers")
-    if not symbol or not asset_type:
-        raise ValueError("symbol and asset_type are required")
+    if not (math.isfinite(quantity) and math.isfinite(unit_price)):  # rejects "nan" and "inf"
+        raise ValueError("quantity and unit_price must be finite numbers")
     if quantity < 0 or unit_price < 0:
         raise ValueError("quantity and unit_price must be non-negative")
     return {"symbol": symbol, "asset_type": asset_type, "quantity": quantity, "unit_price": unit_price}
 
 
 def create_holding(fields):
+    """Adds a holding to the default portfolio and returns the new row."""
     with get_connection() as conn:
         portfolio_id = get_default_portfolio_id(conn)
         holding_id = conn.execute(
@@ -249,6 +293,7 @@ def save_turn(question, answer):
 
 
 def clear_chat_history():
+    """Deletes all chat messages of the default portfolio."""
     with get_connection() as conn:
         conn.execute("DELETE FROM chat_messages WHERE portfolio_id = ?", (get_default_portfolio_id(conn),))
 
@@ -262,6 +307,7 @@ USD_ILS_SYMBOL = "USDILS=X"  # Yahoo symbol for the dollar / shekel exchange rat
 
 
 def parse_currency(value):
+    """Returns a supported display currency code, defaulting to ILS."""
     return value if value in CURRENCIES else "ILS"
 
 
@@ -309,6 +355,7 @@ _client = None
 
 
 def gemini_client():
+    """Returns the shared Gemini client, created on first use."""
     global _client
     if _client is None:
         # The library reads the key from GEMINI_API_KEY (or GOOGLE_API_KEY)
@@ -317,6 +364,7 @@ def gemini_client():
 
 
 def has_api_key():
+    """Whether a Gemini API key is configured (the analyst is available)."""
     return bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
 
 
@@ -331,7 +379,7 @@ def portfolio_summary(holdings, currency="ILS"):
         qty, price = float(h["quantity"]), float(h["unit_price"]) / rate
         value = qty * price
         total += value
-        rows.append((h["symbol"], h["asset_type"], qty, price, value))
+        rows.append((h["symbol"], ASSET_TYPES.get(h["asset_type"], h["asset_type"]), qty, price, value))
     if not rows:
         return "The portfolio is currently empty - it has no assets."
 
@@ -414,23 +462,47 @@ YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{}"
 CACHE_SECONDS = 60
 _cache = {}  # symbol -> (time, data)
 
+# Some exchanges quote prices in a currency's minor unit: code -> (main currency, units per main unit)
+MINOR_CURRENCIES = {
+    "ILA": ("ILS", 100),  # Tel Aviv: agorot
+    "GBp": ("GBP", 100),  # London: pence
+    "GBX": ("GBP", 100),
+    "ZAc": ("ZAR", 100),  # Johannesburg: cents
+}
 
-def fetch_meta(symbol):
-    """Returns the asset's meta data from Yahoo, or None if not found."""
-    now = time.time()
-    hit = _cache.get(symbol)
-    if hit and now - hit[0] < CACHE_SECONDS:
-        return hit[1]
+
+def normalize_currency(code):
+    """Returns (currency, divisor): the main currency and what to divide minor-unit prices by."""
+    code = code or "USD"
+    if code in MINOR_CURRENCIES:
+        return MINOR_CURRENCIES[code]
+    return code.upper(), 1
+
+
+def fetch_chart(symbol, params=None, timeout=10):
+    """Calls Yahoo's chart API and returns the first result, or None if the symbol is unknown."""
     url = YAHOO_URL.format(urllib.parse.quote(symbol))
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             result = json.load(r)["chart"]["result"]
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None
         raise
-    meta = result[0]["meta"] if result else None
+    return result[0] if result else None
+
+
+def fetch_meta(symbol):
+    """Returns the asset's meta data from Yahoo (cached), or None if not found."""
+    now = time.time()
+    hit = _cache.get(symbol)
+    if hit and now - hit[0] < CACHE_SECONDS:
+        return hit[1]
+    chart = fetch_chart(symbol)
+    meta = chart["meta"] if chart else None
     if meta and meta.get("regularMarketPrice") is None:
         meta = None
     _cache[symbol] = (now, meta)
@@ -438,17 +510,13 @@ def fetch_meta(symbol):
 
 
 def quote(symbol):
+    """Returns the asset's current price, in its own currency and in ILS, or None if not found."""
     meta = fetch_meta(symbol)
     if not meta:
         return None
-    price = float(meta["regularMarketPrice"])
-    currency = (meta.get("currency") or "USD").upper()
-
-    # Tel Aviv Stock Exchange shares are priced in agorot (ILA)
-    if currency == "ILA":
-        price_ils = price / 100
-        currency, price = "ILS", price / 100
-    elif currency == "ILS":
+    currency, divisor = normalize_currency(meta.get("currency"))
+    price = float(meta["regularMarketPrice"]) / divisor
+    if currency == "ILS":
         price_ils = price
     else:
         fx = fetch_meta(f"{currency}ILS=X")
@@ -487,31 +555,19 @@ def fetch_history(symbol, range_key):
     if hit and now - hit[0] < HISTORY_CACHE_SECONDS:
         return hit[1]
 
-    query = urllib.parse.urlencode({"range": range_key, "interval": COMPARE_RANGES[range_key]})
-    url = YAHOO_URL.format(urllib.parse.quote(symbol)) + "?" + query
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            result = json.load(r)["chart"]["result"]
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            return None
-        raise
-
+    chart = fetch_chart(symbol, {"range": range_key, "interval": COMPARE_RANGES[range_key]}, timeout=15)
     data = None
-    if result and result[0].get("timestamp"):
-        chart = result[0]
+    if chart and chart.get("timestamp"):
         indicators = chart.get("indicators", {})
         adjusted = (indicators.get("adjclose") or [{}])[0].get("adjclose")
         closes = adjusted or (indicators.get("quote") or [{}])[0].get("close") or []
-        currency = (chart["meta"].get("currency") or "USD").upper()
-        scale = 0.01 if currency == "ILA" else 1.0
-        points = [(t, p * scale) for t, p in zip(chart["timestamp"], closes) if p is not None]
+        currency, divisor = normalize_currency(chart["meta"].get("currency"))
+        points = [(t, p / divisor) for t, p in zip(chart["timestamp"], closes) if p is not None]
         if points:
             data = {
                 "times": [t for t, _ in points],
                 "prices": [p for _, p in points],
-                "currency": "ILS" if currency == "ILA" else currency,
+                "currency": currency,
             }
     _history_cache[cache_key] = (now, data)
     return data
@@ -551,7 +607,7 @@ def compare_portfolio(holdings, range_key, currency="ILS"):
     Values are calculated in the display currency (ILS or USD), using the historical exchange
     rate, so the returns are what an investor in that currency would see.
     Returns cumulative returns (0.05 = +5%) per grid time.
-    Holdings with no Yahoo history (e.g. cash or manual assets) keep a constant ILS value.
+    Cash, and holdings with no Yahoo history (e.g. manually priced assets), keep a constant ILS value.
     """
     # The first benchmark's trading days form the shared time grid.
     base = fetch_history(BENCHMARKS[0], range_key)
@@ -562,7 +618,8 @@ def compare_portfolio(holdings, range_key, currency="ILS"):
     portfolio_values = [0.0] * len(grid)
     flat_symbols = []
     for h in holdings:
-        prices = history_in_ils(h["symbol"], range_key, grid)
+        # Cash names are free text, so they are never looked up on Yahoo
+        prices = None if h["asset_type"] == CASH_ASSET_TYPE else history_in_ils(h["symbol"], range_key, grid)
         if prices is None:
             prices = [h["unit_price"]] * len(grid)
             flat_symbols.append(h["symbol"])
@@ -606,7 +663,7 @@ def compare_portfolio(holdings, range_key, currency="ILS"):
 # HTTP handler
 # ======================================================================
 class BadRequest(Exception):
-    pass
+    """Invalid client input; answered with HTTP 400."""
 
 
 def parse_holding_id(path):
@@ -653,6 +710,11 @@ class Handler(SimpleHTTPRequestHandler):
         except sqlite3.Error as e:
             print(f"[db] {type(e).__name__}: {e}")
             self.send_json(500, {"error": "database_error"})
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the browser closed the connection
+        except Exception as e:  # unexpected bug: log it and still answer with JSON
+            print(f"[api] {type(e).__name__}: {e}")
+            self.send_json(500, {"error": "internal_error"})
 
     def api_get(self, parsed):
         path = parsed.path
@@ -719,7 +781,8 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             data = quote(symbol)
         except Exception as e:  # network / data source error
-            return self.send_json(502, {"error": str(e)})
+            print(f"[quote] {symbol} failed: {type(e).__name__}: {e}")
+            return self.send_json(502, {"error": "data_unavailable"})
         if not data:
             return self.send_json(404, {"error": "not found"})
         self.send_json(200, data)
@@ -805,6 +868,7 @@ class Handler(SimpleHTTPRequestHandler):
         return body
 
     def read_holding(self):
+        """Reads and validates a holding from the request body."""
         try:
             return validate_holding(self.read_json())
         except ValueError as e:
@@ -816,6 +880,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.flush()
 
     def send_json(self, status, body):
+        """Sends a complete JSON response."""
         payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>תיק ההשקעות שלי</title>
-  <link rel="stylesheet" href="styles.css?v=2">
+  <title>Portfolio Analyzer</title>
+  <link rel="stylesheet" href="styles.css?v=4">
   <script>
     // Set the page direction before first paint, so an English page doesn't flash right-to-left
     try {
@@ -16,15 +16,16 @@
   </script>
 </head>
 <body>
+  <!-- All visible text comes from public/locales/<lang>.json, filled in by i18n.js (data-i18n attributes) and app.js -->
   <header class="page-header">
     <div class="page-heading">
-      <h1 data-i18n="pageTitle">תיק ההשקעות שלי</h1>
-      <p class="subtitle" data-i18n="subtitle">הזן את האחזקות שלך וראה איך התיק מחולק</p>
+      <h1 data-i18n="pageTitle"></h1>
+      <p class="subtitle" data-i18n="subtitle"></p>
     </div>
 
     <div class="header-controls">
     <!-- Language switcher (Hebrew / English) -->
-    <div class="toggle lang-switch" role="group" aria-label="שפה" data-i18n-aria="language">
+    <div class="toggle lang-switch" role="group" data-i18n-aria="language">
       <button type="button" data-lang="he" lang="he" aria-pressed="true">
         <svg class="flag" viewBox="0 0 22 16" aria-hidden="true">
           <rect width="22" height="16" fill="#fff"/>
@@ -35,7 +36,7 @@
             <polygon points="11,11.4 13.94,6.3 8.06,6.3"/>
           </g>
         </svg>
-        <span>עברית</span>
+        <span class="lang-name"></span>
       </button>
       <button type="button" data-lang="en" lang="en" aria-pressed="false">
         <svg class="flag" viewBox="0 0 22 16" aria-hidden="true">
@@ -57,17 +58,17 @@
             <circle cx="3.15" cy="6.9" r="0.5"/><circle cx="6.25" cy="6.9" r="0.5"/>
           </g>
         </svg>
-        <span>English</span>
+        <span class="lang-name"></span>
       </button>
     </div>
 
     <!-- Display currency (shekel / dollar); prices are stored in shekels -->
-    <div class="toggle currency-switch" role="group" aria-label="מטבע" data-i18n-aria="currency">
+    <div class="toggle currency-switch" role="group" data-i18n-aria="currency">
       <button type="button" data-currency="ILS" aria-pressed="true">
-        <span class="cur-sign" aria-hidden="true">₪</span><span data-i18n="currencyILS">שקל</span>
+        <span class="cur-sign" aria-hidden="true">₪</span><span data-i18n="currencyILS"></span>
       </button>
       <button type="button" data-currency="USD" aria-pressed="false">
-        <span class="cur-sign" aria-hidden="true">$</span><span data-i18n="currencyUSD">דולר</span>
+        <span class="cur-sign" aria-hidden="true">$</span><span data-i18n="currencyUSD"></span>
       </button>
     </div>
     </div>
@@ -76,65 +77,65 @@
   <main class="layout">
     <!-- Part 1: portfolio holdings entry -->
     <section class="card holdings-card" aria-labelledby="form-title">
-      <h2 id="form-title" data-i18n="addAsset">הוספת נכס</h2>
+      <h2 id="form-title" data-i18n="addAsset"></h2>
       <form id="holding-form" autocomplete="off">
         <div class="field">
-          <label for="name" id="name-label">שם הנכס / סימול</label>
-          <input id="name" name="name" required placeholder="לדוגמה: AAPL, TEVA.TA, BTC-USD" dir="ltr">
+          <label for="name" id="name-label"></label>
+          <input id="name" name="name" required dir="ltr">
           <p class="quote-status" id="quote-status" aria-live="polite"></p>
         </div>
         <div class="field">
-          <label for="type" data-i18n="assetType">סוג נכס</label>
-          <!-- Option values are the stored (Hebrew) types; their labels are translated by i18n.js -->
+          <label for="type" data-i18n="assetType"></label>
+          <!-- Option values are the stored asset type codes; their labels come from i18n.js -->
           <select id="type" name="type">
-            <option value="מניות">מניות</option>
-            <option value='אג"ח'>אג"ח</option>
-            <option value="קרן סל">קרן סל</option>
-            <option value="קרן נאמנות">קרן נאמנות</option>
-            <option value="קריפטו">קריפטו</option>
-            <option value="מזומן">מזומן</option>
-            <option value="אחר">אחר</option>
+            <option value="stocks"></option>
+            <option value="bonds"></option>
+            <option value="etf"></option>
+            <option value="mutual_fund"></option>
+            <option value="crypto"></option>
+            <option value="cash"></option>
+            <option value="other"></option>
           </select>
         </div>
         <!-- Cash: a single amount instead of quantity × price -->
         <div class="field" id="amount-field" hidden>
-          <label for="amount" id="amount-label">סכום (₪)</label>
+          <label for="amount" id="amount-label"></label>
           <input id="amount" name="amount" type="number" min="0" step="any" placeholder="50000">
         </div>
         <div class="row" id="units-row">
           <div class="field">
-            <label for="quantity" data-i18n="quantity">כמות יחידות</label>
+            <label for="quantity" data-i18n="quantity"></label>
             <input id="quantity" name="quantity" type="number" min="0" step="any" required placeholder="10">
           </div>
           <div class="field">
-            <label for="price" id="price-label">מחיר ליחידה (₪)</label>
+            <label for="price" id="price-label"></label>
             <input id="price" name="price" type="number" min="0" step="any" required placeholder="150">
           </div>
         </div>
         <div class="form-actions">
-          <button type="submit" class="btn-primary" id="submit-btn">הוסף לתיק</button>
-          <button type="button" class="btn-secondary" id="cancel-edit" data-i18n="cancelEdit" hidden>ביטול עריכה</button>
+          <button type="submit" class="btn-primary" id="submit-btn"></button>
+          <button type="button" class="btn-secondary" id="cancel-edit" data-i18n="cancelEdit" hidden></button>
         </div>
       </form>
 
-      <h2 class="table-title" data-i18n="myHoldings">האחזקות שלי</h2>
+      <h2 class="table-title" data-i18n="myHoldings"></h2>
       <div class="table-wrap">
         <table id="holdings-table">
           <thead>
             <tr>
-              <th data-i18n="colAsset">נכס</th>
-              <th data-i18n="colType">סוג</th>
-              <th class="num" data-i18n="colQty">כמות</th>
-              <th class="num" data-i18n="colPrice">מחיר</th>
-              <th class="num" data-i18n="colValue">שווי</th>
-              <th class="num" data-i18n="colShare">אחוז</th>
-              <th><span class="sr-only" data-i18n="colActions">פעולות</span></th>
+              <th data-i18n="colAsset"></th>
+              <th data-i18n="colType"></th>
+              <th class="num" data-i18n="colQty"></th>
+              <th class="num" data-i18n="colPrice"></th>
+              <th class="num" data-i18n="colValue"></th>
+              <th class="num" data-i18n="colShare"></th>
+              <th><span class="sr-only" data-i18n="colActions"></span></th>
             </tr>
           </thead>
           <tbody></tbody>
           <tfoot>
             <tr>
-              <td data-i18n="total">סה"כ</td>
+              <td data-i18n="total"></td>
               <td></td>
               <td></td>
               <td></td>
@@ -144,32 +145,32 @@
             </tr>
           </tfoot>
         </table>
-        <p class="empty" id="empty-msg" data-i18n="emptyHoldings">עדיין אין נכסים בתיק. הוסף את הראשון למעלה.</p>
+        <p class="empty" id="empty-msg" data-i18n="emptyHoldings"></p>
       </div>
     </section>
 
     <!-- Part 2: portfolio allocation chart -->
     <section class="card chart-card" aria-labelledby="chart-title">
       <div class="chart-head">
-        <h2 id="chart-title">חלוקה לפי נכסים</h2>
-        <div class="toggle view-toggle" role="group" aria-label="תצוגת הגרף" data-i18n-aria="chartView">
-          <button type="button" data-group="name" aria-pressed="true" data-i18n="byAsset">לפי נכס</button>
-          <button type="button" data-group="type" aria-pressed="false" data-i18n="byType">לפי סוג</button>
-          <button type="button" data-view="compare" aria-pressed="false" data-i18n="compare">השוואה</button>
+        <h2 id="chart-title"></h2>
+        <div class="toggle view-toggle" role="group" data-i18n-aria="chartView">
+          <button type="button" data-group="name" aria-pressed="true" data-i18n="byAsset"></button>
+          <button type="button" data-group="type" aria-pressed="false" data-i18n="byType"></button>
+          <button type="button" data-view="compare" aria-pressed="false" data-i18n="compare"></button>
         </div>
       </div>
 
       <!-- Performance comparison: portfolio vs. 100% SPY / 100% QQQM -->
       <div class="compare" id="compare" hidden>
-        <div class="toggle range-toggle" role="group" aria-label="טווח זמן" data-i18n-aria="timeRange">
-          <button type="button" data-range="1mo" aria-pressed="false" data-i18n="range1mo">חודש</button>
-          <button type="button" data-range="6mo" aria-pressed="false" data-i18n="range6mo">6 חודשים</button>
-          <button type="button" data-range="1y" aria-pressed="true" data-i18n="range1y">שנה</button>
-          <button type="button" data-range="5y" aria-pressed="false" data-i18n="range5y">5 שנים</button>
+        <div class="toggle range-toggle" role="group" data-i18n-aria="timeRange">
+          <button type="button" data-range="1mo" aria-pressed="false" data-i18n="range1mo"></button>
+          <button type="button" data-range="6mo" aria-pressed="false" data-i18n="range6mo"></button>
+          <button type="button" data-range="1y" aria-pressed="true" data-i18n="range1y"></button>
+          <button type="button" data-range="5y" aria-pressed="false" data-i18n="range5y"></button>
         </div>
         <p class="compare-summary" id="compare-summary" aria-live="polite"></p>
         <div class="compare-chart">
-          <svg id="compare-svg" viewBox="0 0 400 230" role="img" aria-label="גרף השוואת תשואות" data-i18n-aria="compareAria"></svg>
+          <svg id="compare-svg" viewBox="0 0 400 230" role="img" data-i18n-aria="compareAria"></svg>
           <div class="tooltip compare-tooltip" id="compare-tooltip" hidden></div>
         </div>
         <ul class="legend" id="compare-legend"></ul>
@@ -177,10 +178,10 @@
       </div>
 
       <div class="chart-area">
-        <svg id="donut" viewBox="0 0 240 240" role="img" aria-label="גרף חלוקת התיק" data-i18n-aria="donutAria"></svg>
+        <svg id="donut" viewBox="0 0 240 240" role="img" data-i18n-aria="donutAria"></svg>
         <div class="donut-center" aria-hidden="true">
           <div class="center-value" id="center-value">₪0</div>
-          <div class="center-label" id="center-label" data-i18n="portfolioValue">שווי התיק</div>
+          <div class="center-label" id="center-label" data-i18n="portfolioValue"></div>
         </div>
         <div class="tooltip" id="tooltip" hidden></div>
       </div>
@@ -189,32 +190,32 @@
 
     <!-- Part 3: analyst (Google Gemini) -->
     <section class="card analyst analyst-card" aria-labelledby="analyst-title">
-      <h2 id="analyst-title" data-i18n="analyst">האנליסט</h2>
-      <p class="analyst-intro" data-i18n="analystIntro">שאל שאלה על התיק. נתוני התיק מצורפים לשאלה אוטומטית.</p>
+      <h2 id="analyst-title" data-i18n="analyst"></h2>
+      <p class="analyst-intro" data-i18n="analystIntro"></p>
 
       <div class="chips" id="chips">
-        <button type="button" class="chip" data-i18n="chip1">מה מצב התיק שלי ומה היית ממליץ לעשות?</button>
-        <button type="button" class="chip" data-i18n="chip2">איך אפשר לשפר את הפיזור?</button>
-        <button type="button" class="chip" data-i18n="chip3">האם התיק שלי מסוכן מדי?</button>
+        <button type="button" class="chip" data-i18n="chip1"></button>
+        <button type="button" class="chip" data-i18n="chip2"></button>
+        <button type="button" class="chip" data-i18n="chip3"></button>
       </div>
 
       <form id="analyst-form">
-        <label for="question" class="sr-only" data-i18n="yourQuestion">השאלה שלך</label>
-        <textarea id="question" rows="3" placeholder="לדוגמה: אני בן 30 ומשקיע לטווח ארוך – מה כדאי לשנות?" data-i18n-placeholder="questionPlaceholder"></textarea>
-        <button type="submit" class="btn-primary" id="ask-btn" data-i18n="ask">שאל את האנליסט</button>
+        <label for="question" class="sr-only" data-i18n="yourQuestion"></label>
+        <textarea id="question" rows="3" data-i18n-placeholder="questionPlaceholder"></textarea>
+        <button type="submit" class="btn-primary" id="ask-btn" data-i18n="ask"></button>
       </form>
 
       <!-- Conversation memory: last exchanges saved in the server database -->
       <div class="history-head" id="history-head" hidden>
         <span id="history-count"></span>
-        <button type="button" class="icon-btn delete" id="clear-history" data-i18n="clearChat">נקה שיחה</button>
+        <button type="button" class="icon-btn delete" id="clear-history" data-i18n="clearChat"></button>
       </div>
       <div class="thread" id="thread" aria-live="polite"></div>
-      <p class="disclaimer" data-i18n="disclaimer">הניתוח נוצר על ידי בינה מלאכותית, לצורכי לימוד בלבד, ואינו מהווה ייעוץ השקעות.</p>
+      <p class="disclaimer" data-i18n="disclaimer"></p>
     </section>
   </main>
 
-  <script src="i18n.js?v=2"></script>
-  <script src="app.js?v=2"></script>
+  <script src="i18n.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
