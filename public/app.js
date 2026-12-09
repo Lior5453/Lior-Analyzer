@@ -716,10 +716,34 @@ async function askAnalyst(question) {
       // The answer language follows the page language
       body: JSON.stringify({ question, lang: currentLang, currency: state.currency }),
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(t("analystErrors")[data.error] || t("analystGeneric"));
-    block.className = "answer";
-    block.innerHTML = exchangeHtml(question, data.answer);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(t("analystErrors")[data.error] || t("analystGeneric"));
+    }
+    // The answer arrives as NDJSON lines ({"delta"}, then {"done"} or {"error"}) and is shown while it is written
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "", answer = "", done = false;
+    const atBottom = () => threadEl.scrollHeight - threadEl.scrollTop - threadEl.clientHeight < 40;
+    while (!done) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const msg = JSON.parse(line);
+        if (msg.error) throw new Error(t("analystErrors")[msg.error] || t("analystGeneric"));
+        if (msg.done) done = true;
+        if (msg.delta) answer += msg.delta;
+      }
+      const follow = atBottom();
+      block.className = "answer";
+      block.innerHTML = exchangeHtml(question, answer);
+      if (follow) threadEl.scrollTop = threadEl.scrollHeight;
+    }
+    if (!done) throw new Error(t("analystGeneric"));
     questionEl.value = "";
     turnCount++;
     updateHistoryHead();

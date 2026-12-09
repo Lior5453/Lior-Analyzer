@@ -10,12 +10,13 @@ Serves the site's static files (public/) and adds API endpoints:
   PUT    /api/holdings/<id>        update a holding
   DELETE /api/holdings/<id>        delete a holding
   POST   /api/holdings/import      one-time import of holdings saved by older versions (browser storage)
-  POST   /api/analyze              ask the analyst a question about the portfolio
+  POST   /api/analyze              ask the analyst a question; the answer is streamed back as NDJSON
   GET    /api/history?limit=N      recent chat messages (for display after a page refresh)
   DELETE /api/history              clear the chat history
 
 Data is stored in a local SQLite database (data/portfolio.db).
 """
+import itertools
 import json
 import os
 import sqlite3
@@ -281,7 +282,9 @@ def ils_per_unit(currency):
 # If the primary model is overloaded or times out, we automatically fall back to the backup model.
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
 FALLBACK_MODEL = "gemini-3.5-flash-lite"
-REQUEST_TIMEOUT_MS = 45_000
+THINKING_LEVEL = os.environ.get("GEMINI_THINKING_LEVEL", "low")
+# Max wait for Gemini to respond (or between two streamed pieces) before falling back to the backup model
+REQUEST_TIMEOUT_MS = 25_000
 RETRYABLE_CODES = {429, 500, 503, 504}
 ANALYST_SYSTEM = """You are an experienced investment analyst helping a private user understand the state of their investment portfolio.
 With every request you receive the current portfolio data (assets, types, values and percentages) and the user's question.
@@ -362,18 +365,26 @@ def build_contents(question, holdings, context_messages, currency="ILS"):
     return contents
 
 
-def analyze(question, holdings, context_messages, lang="he", currency="ILS"):
-    """Asks Gemini. Returns the answer text, or None if the response was blocked or empty."""
+def analyze_stream(question, holdings, context_messages, lang="he", currency="ILS"):
+    """Asks Gemini and yields the answer in pieces as they are generated (streaming).
+
+    The first piece is fetched before anything is yielded, so a failure of the primary model
+    (overload / timeout) still falls back to the backup model, and API errors are raised
+    before the reply to the browser has started. Yields nothing if the response was blocked or empty.
+    """
     contents = build_contents(question, holdings, context_messages, currency)
     config = genai_types.GenerateContentConfig(
         system_instruction=ANALYST_SYSTEM.replace("{language}", ANSWER_LANGUAGES.get(lang, "Hebrew")),
         max_output_tokens=16000,
+        # Low thinking: answers 2-3x faster than the default (dynamic) thinking, with similar quality here.
+        thinking_config=genai_types.ThinkingConfig(thinking_level=THINKING_LEVEL),
     )
     models = [MODEL] + ([FALLBACK_MODEL] if FALLBACK_MODEL != MODEL else [])
     for i, model in enumerate(models):
         is_last = i == len(models) - 1
         try:
-            response = gemini_client().models.generate_content(model=model, contents=contents, config=config)
+            chunks = gemini_client().models.generate_content_stream(model=model, contents=contents, config=config)
+            first = next((c.text for c in chunks if c.text), None)
         except genai_errors.APIError as e:
             if e.code in RETRYABLE_CODES and not is_last:
                 print(f"[analyst] {model} returned {e.code}, falling back")
@@ -384,8 +395,13 @@ def analyze(question, holdings, context_messages, lang="he", currency="ILS"):
                 print(f"[analyst] {model} failed ({type(e).__name__}), falling back")
                 continue
             raise
-        text = response.text  # None when the response was blocked or empty
-        return text.strip() if text else None
+        if first is None:  # blocked or empty
+            return
+        yield first
+        for chunk in chunks:
+            if chunk.text:
+                yield chunk.text
+        return
 
 
 # ======================================================================
@@ -724,8 +740,9 @@ class Handler(SimpleHTTPRequestHandler):
         # The portfolio and the context window are read from the database (the source of truth).
         holdings = list_holdings()
         context_messages = get_context_window()
+        stream = analyze_stream(question, holdings, context_messages, lang, currency)
         try:
-            answer = analyze(question, holdings, context_messages, lang, currency)
+            first = next(stream, None)  # errors before the answer starts get a normal JSON error reply
         except genai_errors.APIError as e:
             if e.code in (400, 401, 403) and "key" in str(e).lower():
                 return self.send_json(401, {"error": "bad_api_key"})
@@ -735,11 +752,30 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception as e:  # timeout / network error
             print(f"[analyst] failed: {type(e).__name__}: {e}")
             return self.send_json(504, {"error": "timeout"})
-        if answer is None:
+        if first is None:
             return self.send_json(422, {"error": "refused"})
-        # Saved only after a successful answer, so the history never has a question without a reply.
-        save_turn(question, answer)
-        self.send_json(200, {"answer": answer})
+
+        # The answer is streamed to the browser as NDJSON: one {"delta": "..."} line per piece,
+        # then {"done": true}, or {"error": "..."} if the answer broke off in the middle.
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        self.close_connection = True  # no Content-Length: the end of the reply is marked by closing the connection
+        parts = []
+        try:
+            for piece in itertools.chain([first], stream):
+                parts.append(piece)
+                self.write_line({"delta": piece})
+        except (BrokenPipeError, ConnectionResetError):
+            return  # the browser went away; don't save a half answer
+        except Exception as e:  # the model stopped in the middle
+            print(f"[analyst] stream broke: {type(e).__name__}: {e}")
+            return self.write_line({"error": "timeout"})
+        # Saved only after a complete answer, so the history never has a question without a reply.
+        save_turn(question, "".join(parts).strip())
+        self.write_line({"done": True})
 
     # ---------- Helpers ----------
     def read_json(self):
@@ -763,6 +799,11 @@ class Handler(SimpleHTTPRequestHandler):
             return validate_holding(self.read_json())
         except ValueError as e:
             raise BadRequest(str(e))
+
+    def write_line(self, body):
+        """Writes one NDJSON line of a streamed reply and sends it right away."""
+        self.wfile.write(json.dumps(body, ensure_ascii=False).encode("utf-8") + b"\n")
+        self.wfile.flush()
 
     def send_json(self, status, body):
         payload = json.dumps(body, ensure_ascii=False).encode("utf-8")

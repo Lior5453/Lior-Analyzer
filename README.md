@@ -45,7 +45,8 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 - **Portfolio data is attached automatically to every question**: the server summarizes the holdings, values and allocation by type (in the selected currency), and sends them to Gemini together with the question.
 - The analyst answers in the **selected language** (Hebrew or English).
 - The analyst addresses diversification, risk level, currency exposure and liquidity, and ends with practical recommendations.
-- If the primary model (`gemini-3.5-flash`) is overloaded, the server automatically falls back to a backup model (`gemini-3.5-flash-lite`).
+- **Fast, streamed answers:** the answer appears word by word as Gemini writes it (usually within about a second) instead of after the whole reply is ready. The model runs with **low thinking**, which cut a typical answer from ~12-20 seconds to ~5-10 seconds in testing with similar quality.
+- If the primary model (`gemini-3.5-flash`) is overloaded or doesn't respond within 25 seconds, the server automatically falls back to a backup model (`gemini-3.5-flash-lite`).
 - **Chat history with a smart context window** - see below.
 - ⚠️ The analysis is for educational purposes only and is not investment advice.
 
@@ -149,7 +150,7 @@ A **"Default Portfolio"** is created automatically on first run. `unit_price` is
 | `PUT` | `/api/holdings/<id>` | Update a holding |
 | `DELETE` | `/api/holdings/<id>` | Delete a holding |
 | `POST` | `/api/holdings/import` | One-time import of browser-saved holdings (only if the portfolio is empty) |
-| `POST` | `/api/analyze` | Ask the analyst (`{"question": "...", "lang": "he", "currency": "ILS"}`) |
+| `POST` | `/api/analyze` | Ask the analyst (`{"question": "...", "lang": "he", "currency": "ILS"}`). The answer is streamed as NDJSON lines: `{"delta": "..."}` pieces, then `{"done": true}` |
 | `GET` | `/api/history?limit=100` | Recent chat messages |
 | `DELETE` | `/api/history` | Clear the chat history |
 | `GET` | `/api/status` | Whether the analyst (API key) is available |
