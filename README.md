@@ -166,7 +166,10 @@ Portfolio-Analyzer/
 ├── public/              # Front end (the only folder served to the browser)
 │   ├── index.html       # Page structure
 │   ├── styles.css       # Styling (light and dark mode)
-│   ├── i18n.js          # All user-facing text: Hebrew / English translations and language switching
+│   ├── locales/
+│   │   ├── he.json      # All Hebrew UI text
+│   │   └── en.json      # All English UI text
+│   ├── i18n.js          # Loads the translation files and switches language
 │   └── app.js           # Client-side logic: holdings, charts, currency, API calls
 ├── docs/
 │   └── screenshot.png   # Screenshot used in this README
@@ -181,10 +184,10 @@ Portfolio-Analyzer/
 
 ## Code Conventions
 
-- All code, identifiers and comments are in **English**.
-- **All user-facing text lives in `public/i18n.js`**, in one block per language (`I18N.he`, `I18N.en`). `index.html` holds no text of its own: elements are filled in through `data-i18n` attributes, and `app.js` uses `t()` for text it builds at runtime. To add or change a UI string, edit both language blocks.
-- Data that has a fixed set of values (asset types, currencies, ranges) is stored as English codes and translated only for display.
-- The only other non-English text in the code is the legacy asset-type mapping in `server.py`, kept so data saved by older versions (Hebrew type names) is upgraded automatically.
+- All code, identifiers and comments are in **English**. The code files (`.py`, `.js`, `.html`, `.css`) contain no Hebrew at all.
+- **All user-facing text lives in the translation files** `public/locales/he.json` and `public/locales/en.json`, which hold text only. `index.html` has no text of its own: elements are filled in through `data-i18n` attributes, and `app.js` uses `t("key", ...)` for text it builds at runtime. Placeholders such as `{0}` are replaced with values (e.g. amounts or percentages).
+- To add or change a UI string, edit the same key in both files, then bump `LOCALES_VERSION` in `i18n.js` so browsers load the new version.
+- Data that has a fixed set of values (asset types, currencies, ranges) is stored as English codes and translated only for display. Old Hebrew asset types saved by earlier versions are upgraded automatically, using the labels in `he.json`.
 
 ## Testing
 

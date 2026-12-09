@@ -1,7 +1,7 @@
 // Portfolio Analyzer - client-side logic: holdings form and table, allocation chart,
 // performance comparison, display currency and the analyst chat.
 // Holdings and chat history are stored on the server (SQLite) and loaded through the /api endpoints.
-// All user-facing text comes from i18n.js (t(), typeLabel(), holdingName()).
+// All user-facing text comes from the translation files, through i18n.js (t(), typeLabel(), holdingName()).
 const LEGACY_STORAGE_KEY = "portfolio-holdings"; // used by older versions that saved holdings in the browser
 const CURRENCY_STORAGE_KEY = "portfolio-currency";
 const MAX_SLICES = 8; // beyond this, the smallest assets are grouped into "Other"
@@ -39,8 +39,6 @@ function makeFormatters() {
   moneyRaw = whole;
   number = new Intl.NumberFormat(locale(), { maximumFractionDigits: 4 });
 }
-applyStaticTranslations();
-makeFormatters();
 const pct = (v) => (v * 100).toFixed(1) + "%";
 
 // ---------- Server API (holdings) ----------
@@ -499,9 +497,9 @@ function renderComparison() {
   const verdicts = ["SPY", "QQQM"].map((k) => {
     const diff = mine - finals[k];
     const kind = Math.abs(diff) < 0.0005 ? "verdictSame" : diff > 0 ? "verdictMore" : "verdictLess";
-    return t(kind, k, signedPct(finals[k]));
+    return t(kind, ltr(`${k} (${signedPct(finals[k])})`));
   });
-  $("#compare-summary").innerHTML = t("compareSummary", t("rangeSentence")[data.range], signedPct(mine), verdicts[0], verdicts[1]);
+  $("#compare-summary").innerHTML = t("compareSummary", t("rangeSentence")[data.range], ltr(signedPct(mine)), verdicts[0], verdicts[1]);
 
   // Scales
   const all = data.series.flatMap((s) => s.returns);
@@ -561,7 +559,7 @@ function renderComparison() {
       <span class="pct">${signedPct(finals[s.key])}</span>
       <span class="val">${moneyRaw.format(data.start_value * (1 + finals[s.key]))}</span></li>`).join("");
 
-  let note = t("compareNote", moneyRaw.format(data.start_value), data.currency);
+  let note = t("compareNote", moneyRaw.format(data.start_value), t(data.currency === "USD" ? "inUSD" : "inILS"));
   if (data.flat_symbols.length) {
     const names = data.flat_symbols.map((name) => {
       const h = state.holdings.find((x) => x.name === name);
@@ -850,9 +848,18 @@ document.querySelectorAll(".currency-switch button").forEach((btn) => {
 });
 
 // ---------- Startup ----------
-refreshDynamicText();
-render();
-// Restore the saved currency (needs the exchange rate first)
-try { if (localStorage.getItem(CURRENCY_STORAGE_KEY) === "USD") setCurrency("USD"); } catch {}
-loadPortfolio();
-loadHistory();
+async function start() {
+  try { await loadTranslations(); }
+  catch { console.error("Couldn't load the translation files"); }
+  applyStaticTranslations();
+  makeFormatters();
+  refreshDynamicText();
+  render();
+  document.documentElement.classList.add("ready"); // the page is shown once its text is in place
+  // Restore the saved currency (needs the exchange rate first)
+  try { if (localStorage.getItem(CURRENCY_STORAGE_KEY) === "USD") setCurrency("USD"); } catch {}
+  loadPortfolio();
+  loadHistory();
+}
+
+start();

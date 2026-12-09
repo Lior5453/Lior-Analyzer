@@ -63,6 +63,8 @@
 }
 
 * { box-sizing: border-box; }
+/* Hidden until app.js has loaded the translations and filled in the page text */
+html:not(.ready) body { visibility: hidden; }
 body {
   margin: 0;
   background: var(--bg);

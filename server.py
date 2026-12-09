@@ -50,17 +50,21 @@ ASSET_TYPES = {
     "other": "Other",
 }
 CASH_ASSET_TYPE = "cash"
-# Older versions stored the Hebrew type names. They are converted to the codes above when the
-# database is opened (see migrate_asset_types) and when old browser-saved holdings are imported.
-LEGACY_ASSET_TYPES = {
-    "מניות": "stocks",
-    'אג"ח': "bonds",
-    "קרן סל": "etf",
-    "קרן נאמנות": "mutual_fund",
-    "קריפטו": "crypto",
-    "מזומן": "cash",
-    "אחר": "other",
-}
+
+
+def load_legacy_asset_types():
+    """Maps the Hebrew type names stored by older versions to the type codes.
+
+    The old stored values are exactly the Hebrew labels, so the map is read from the Hebrew
+    translation file instead of being repeated here. Used when the database is opened
+    (see migrate_asset_types) and when old browser-saved holdings are imported.
+    """
+    with open(os.path.join(PUBLIC_DIR, "locales", "he.json"), encoding="utf-8") as f:
+        labels = json.load(f)["assetTypes"]
+    return {label: code for code, label in labels.items()}
+
+
+LEGACY_ASSET_TYPES = load_legacy_asset_types()
 
 # Context window: only the last CONTEXT_TURNS turns are sent to Gemini.
 # One turn = one user message + the assistant's reply. The full history stays in the database.
