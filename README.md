@@ -124,6 +124,8 @@ Then open http://localhost:8000 in your browser.
 
 > Without an API key the app works as usual (prices, charts and comparison); only the analyst is unavailable.
 
+> After updating the code (`git pull`), restart the server. The browser always checks for the latest page files, so a normal refresh picks up the new version.
+
 - **Another port:** set the `PORT` environment variable (e.g. `PORT=8001 python server.py`).
 - **After changing `server.py`**, stop the server (Ctrl+C) and start it again. Changes to files in `public/` only need a browser refresh (Ctrl+Shift+R).
 

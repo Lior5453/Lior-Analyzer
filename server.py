@@ -618,6 +618,13 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=PUBLIC_DIR, **kwargs)
 
+    def end_headers(self):
+        # Static files: the browser must check for a newer version on every load (a cheap 304 if unchanged),
+        # so after an update it never runs an old app.js against the new server.
+        if not self.path.startswith("/api/"):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     # ---------- Routing ----------
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
