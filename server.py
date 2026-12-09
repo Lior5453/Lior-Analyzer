@@ -167,7 +167,7 @@ if USE_POSTGRES:
     from psycopg.rows import dict_row
     from psycopg_pool import ConnectionPool
 
-    DB_ERRORS = (sqlite3.Error, psycopg.Error)
+    DB_ERRORS = (psycopg.Error,)  # also covers the pool's timeout
 else:
     DB_ERRORS = (sqlite3.Error,)
 
@@ -1021,7 +1021,12 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    init_db()
+    try:
+        init_db()
+    except DB_ERRORS as e:
+        # A clear message instead of a long traceback, e.g. for a mistyped DATABASE_URL
+        raise SystemExit(f"Could not open the database {describe_database()}: {e}\n"
+                         "Check DATABASE_URL in your .env file (or remove it to use the local SQLite file).")
     print(f"Database: {describe_database()}")
     print(f"Serving on http://localhost:{PORT}")
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

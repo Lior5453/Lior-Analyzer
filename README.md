@@ -135,6 +135,18 @@ Then open http://localhost:8000 in your browser.
 - **Another port:** set the `PORT` environment variable (e.g. `PORT=8001 python server.py`).
 - **After changing `server.py`**, stop the server (Ctrl+C) and start it again. Changes to files in `public/` only need a browser refresh (Ctrl+Shift+R).
 
+### Settings (environment variables)
+
+All settings are read from environment variables. Locally, put them in the `.env` file (see `.env.example`); variables already set in the environment take precedence over `.env`. On a hosting service, set them in its dashboard.
+
+| Variable | Required | What it does |
+|----------|----------|--------------|
+| `GEMINI_API_KEY` | For the analyst | Google Gemini API key. Without it, everything except the analyst works |
+| `DATABASE_URL` | No | PostgreSQL connection string (e.g. Neon). Empty = local SQLite file `data/portfolio.db` |
+| `PORT` | No | The port the server listens on (default `8000`) |
+| `GEMINI_MODEL` | No | The analyst's model (default `gemini-3.5-flash`) |
+| `GEMINI_THINKING_LEVEL` | No | `minimal`, `low` (default), `medium` or `high` |
+
 ### Optional: use a cloud database (Neon)
 
 By default the data is stored in the local file `data/portfolio.db`. To store it in a free cloud PostgreSQL database instead:
