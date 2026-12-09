@@ -1,6 +1,9 @@
-// Investment portfolio - holdings entry and allocation chart
-// Holdings are stored on the server (SQLite) and loaded through the /api/portfolio endpoints.
+// Portfolio Analyzer - client-side logic: holdings form and table, allocation chart,
+// performance comparison, display currency and the analyst chat.
+// Holdings and chat history are stored on the server (SQLite) and loaded through the /api endpoints.
+// All user-facing text comes from i18n.js (t(), typeLabel(), holdingName()).
 const LEGACY_STORAGE_KEY = "portfolio-holdings"; // used by older versions that saved holdings in the browser
+const CURRENCY_STORAGE_KEY = "portfolio-currency";
 const MAX_SLICES = 8; // beyond this, the smallest assets are grouped into "Other"
 const OTHER_SLICE = "__other__"; // key of the grouped "Other" slice
 
@@ -12,7 +15,6 @@ const state = {
   currency: "ILS",
   usdIls: null, // shekels per dollar
 };
-const CURRENCY_STORAGE_KEY = "portfolio-currency";
 
 const $ = (sel) => document.querySelector(sel);
 const form = $("#holding-form");
@@ -46,6 +48,7 @@ const pct = (v) => (v * 100).toFixed(1) + "%";
 const fromApi = (h) => ({ id: String(h.id), name: h.symbol, type: h.asset_type, quantity: h.quantity, price: h.unit_price });
 const toApi = (h) => ({ symbol: h.name, asset_type: h.type, quantity: h.quantity, unit_price: h.price });
 
+// Calls a JSON API endpoint. Throws an Error with .status and .data when the response is not OK.
 async function api(method, url, body) {
   const res = await fetch(url, {
     method,
@@ -130,13 +133,14 @@ function setQuoteStatus(text, kind = "") {
 }
 
 // ---------- Asset type ----------
-const CASH_TYPE = "מזומן";
-// Yahoo's asset class -> the matching option in the asset-type list
+// Asset types are stored as codes (see ASSET_TYPES in server.py); labels come from i18n.js
+const CASH_TYPE = "cash";
+// Yahoo's asset class -> the matching asset type code
 const TYPE_BY_INSTRUMENT = {
-  EQUITY: "מניות",
-  ETF: "קרן סל",
-  MUTUALFUND: "קרן נאמנות",
-  CRYPTOCURRENCY: "קריפטו",
+  EQUITY: "stocks",
+  ETF: "etf",
+  MUTUALFUND: "mutual_fund",
+  CRYPTOCURRENCY: "crypto",
 };
 
 const isCash = () => form.type.value === CASH_TYPE;
@@ -174,11 +178,7 @@ async function lookupPrice() {
 
   setQuoteStatus(t("quoteSearching"));
   try {
-    const res = await fetch(`/api/quote?symbol=${encodeURIComponent(symbol)}`);
-    if (seq !== quoteSeq) return;
-    if (res.status === 404) { setQuoteStatus(t("quoteNotFound"), "error"); return; }
-    if (!res.ok) throw new Error();
-    const q = await res.json();
+    const q = await api("GET", `/api/quote?symbol=${encodeURIComponent(symbol)}`);
     if (seq !== quoteSeq) return;
 
     form.price.value = +toDisplay(q.priceILS).toFixed(2);
@@ -192,8 +192,9 @@ async function lookupPrice() {
     const original = q.currency === state.currency ? "" :
       ` (${new Intl.NumberFormat(locale(), { style: "currency", currency: q.currency }).format(q.price)})`;
     setQuoteStatus(`${q.name}: ${money2.format(q.priceILS)}${original}${detectedType ? ` · ${typeLabel(detectedType)}` : ""}`, "ok");
-  } catch {
-    if (seq === quoteSeq) setQuoteStatus(t("quoteFailed"), "error");
+  } catch (err) {
+    if (seq !== quoteSeq) return;
+    setQuoteStatus(t(err.status === 404 ? "quoteNotFound" : "quoteFailed"), "error");
   }
 }
 
@@ -290,6 +291,7 @@ function colorForHolding(h, list) {
 }
 
 // ---------- Rendering ----------
+// Redraws everything that depends on the holdings
 function render() {
   renderTable();
   renderChart();
@@ -333,6 +335,7 @@ tbody.addEventListener("click", (e) => {
 const CX = 120, CY = 120, R_OUT = 110, R_IN = 74;
 const GAP = 0.012; // small gap between slices (in radians)
 
+// SVG path of one donut slice, from angle a0 to a1 (radians, clockwise from 12 o'clock)
 function arcPath(a0, a1) {
   const large = a1 - a0 > Math.PI ? 1 : 0;
   const p = (r, a) => [CX + r * Math.sin(a), CY - r * Math.cos(a)];
@@ -484,6 +487,7 @@ async function loadComparison() {
   renderComparison();
 }
 
+// Draws the comparison chart, summary sentence, legend and note from compareState.data
 function renderComparison() {
   const data = compareState.data;
   const n = data.times.length;
@@ -568,6 +572,7 @@ function renderComparison() {
   $("#compare-note").textContent = note;
 }
 
+// Shows the crosshair, dots and tooltip for the date under the cursor
 function compareHover(evt) {
   const g = compareState.geo, data = compareState.data;
   if (!g || !data) return;
@@ -617,16 +622,17 @@ const questionEl = $("#question");
 const askBtn = $("#ask-btn");
 const threadEl = $("#thread");
 
-
 const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-// Converts basic Markdown (headings, lists, bold) to safe HTML
+// Converts basic Markdown (headings, lists, bold, italics) to safe HTML.
+// Every block gets dir="auto", so an answer in Hebrew reads right-to-left even on the English page
+// (and the other way around): the analyst answers in the question's language.
 function renderMarkdown(md) {
   const inline = (t) => escapeHtml(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>");
   const out = [];
   let list = null, para = [];
-  const flushPara = () => { if (para.length) { out.push(`<p>${inline(para.join(" "))}</p>`); para = []; } };
-  const flushList = () => { if (list) { out.push(`<${list.tag}>${list.items.map((i) => `<li>${inline(i)}</li>`).join("")}</${list.tag}>`); list = null; } };
+  const flushPara = () => { if (para.length) { out.push(`<p dir="auto">${inline(para.join(" "))}</p>`); para = []; } };
+  const flushList = () => { if (list) { out.push(`<${list.tag} dir="auto">${list.items.map((i) => `<li>${inline(i)}</li>`).join("")}</${list.tag}>`); list = null; } };
 
   for (const raw of md.split("\n")) {
     const line = raw.trim();
@@ -635,7 +641,7 @@ function renderMarkdown(md) {
     else if ((m = line.match(/^(#{1,4})\s+(.*)$/))) {
       flushPara(); flushList();
       const tag = m[1].length <= 2 ? "h3" : "h4";
-      out.push(`<${tag}>${inline(m[2])}</${tag}>`);
+      out.push(`<${tag} dir="auto">${inline(m[2])}</${tag}>`);
     }
     else if ((m = line.match(/^[-*•]\s+(.*)$/)) || (m = line.match(/^\d+[.)]\s+(.*)$/))) {
       flushPara();
@@ -712,8 +718,8 @@ async function askAnalyst(question) {
     const res = await fetch("/api/analyze", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      // The server reads the portfolio from the database, so only the question is sent
-      // The analyst answers in the question's language; the page language is used when no question was typed
+      // The server reads the portfolio from the database, so only the question is sent.
+      // The analyst answers in the question's language; `lang` is used only when no question was typed.
       body: JSON.stringify({ question, lang: currentLang, currency: state.currency }),
     });
     if (!res.ok) {
@@ -779,7 +785,7 @@ analystForm.addEventListener("submit", (e) => {
   askAnalyst(questionEl.value.trim());
 });
 
-
+// Preset questions: clicking one asks it right away
 $("#chips").addEventListener("click", (e) => {
   const chip = e.target.closest(".chip");
   if (!chip) return;
@@ -814,6 +820,7 @@ document.addEventListener("langchange", () => {
 });
 
 // ---------- Currency switch ----------
+// Loads the live USD/ILS rate used to show amounts in dollars
 async function loadUsdRate() {
   const q = await api("GET", "/api/quote?symbol=USDILS%3DX");
   state.usdIls = q.priceILS;
@@ -842,6 +849,7 @@ document.querySelectorAll(".currency-switch button").forEach((btn) => {
   btn.addEventListener("click", () => setCurrency(btn.dataset.currency));
 });
 
+// ---------- Startup ----------
 refreshDynamicText();
 render();
 // Restore the saved currency (needs the exchange rate first)

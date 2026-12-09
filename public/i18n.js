@@ -1,7 +1,12 @@
 // Translations (Hebrew / English) and language switching.
-// Static page text uses data-i18n attributes; app.js uses t() for text it builds at runtime.
+// All user-facing text lives here. Static page text uses data-i18n attributes in index.html;
+// app.js uses t() for text it builds at runtime.
 const LANG_STORAGE_KEY = "portfolio-lang";
-const LANGS = { he: { dir: "rtl", locale: "he-IL" }, en: { dir: "ltr", locale: "en-US" } };
+// Each language's text direction, number/date locale, and its name in its own language
+const LANGS = {
+  he: { dir: "rtl", locale: "he-IL", name: "עברית" },
+  en: { dir: "ltr", locale: "en-US", name: "English" },
+};
 
 // Wraps text such as "SPY (+6.3%)" or "−7.7%" as one left-to-right unit, so it is not
 // reordered inside Hebrew (right-to-left) sentences
@@ -37,6 +42,16 @@ const I18N = {
     loadFailed: "לא הצלחתי לטעון את התיק מהשרת. נסה לרענן את הדף.",
     saveFailed: "השמירה נכשלה. נסה שוב.",
     deleteFailed: "המחיקה נכשלה. נסה שוב.",
+    // Asset types: stored as codes, shown with these labels
+    assetTypes: {
+      stocks: "מניות",
+      bonds: 'אג"ח',
+      etf: "קרן סל",
+      mutual_fund: "קרן נאמנות",
+      crypto: "קריפטו",
+      cash: "מזומן",
+      other: "אחר",
+    },
 
     // Holdings table
     myHoldings: "האחזקות שלי",
@@ -141,6 +156,15 @@ const I18N = {
     loadFailed: "Couldn't load the portfolio from the server. Try refreshing the page.",
     saveFailed: "Saving failed. Please try again.",
     deleteFailed: "Deleting failed. Please try again.",
+    assetTypes: {
+      stocks: "Stocks",
+      bonds: "Bonds",
+      etf: "ETF",
+      mutual_fund: "Mutual fund",
+      crypto: "Crypto",
+      cash: "Cash",
+      other: "Other",
+    },
 
     myHoldings: "My holdings",
     colAsset: "Asset",
@@ -214,17 +238,6 @@ const I18N = {
   },
 };
 
-// Asset types are stored in Hebrew (the database values); only their display label is translated.
-const TYPE_LABELS = {
-  "מניות": { he: "מניות", en: "Stocks" },
-  'אג"ח': { he: 'אג"ח', en: "Bonds" },
-  "קרן סל": { he: "קרן סל", en: "ETF" },
-  "קרן נאמנות": { he: "קרן נאמנות", en: "Mutual fund" },
-  "קריפטו": { he: "קריפטו", en: "Crypto" },
-  "מזומן": { he: "מזומן", en: "Cash" },
-  "אחר": { he: "אחר", en: "Other" },
-};
-
 function loadLang() {
   try {
     const saved = localStorage.getItem(LANG_STORAGE_KEY);
@@ -235,17 +248,19 @@ function loadLang() {
 
 let currentLang = loadLang();
 
-// Looks up a translation; function entries are called with the given arguments.
+// Looks up a translation (falling back to Hebrew, then to the key itself);
+// function entries are called with the given arguments.
 function t(key, ...args) {
   const value = I18N[currentLang][key] ?? I18N.he[key] ?? key;
   return typeof value === "function" ? value(...args) : value;
 }
 
 const locale = () => LANGS[currentLang].locale;
-const typeLabel = (type) => TYPE_LABELS[type]?.[currentLang] ?? type;
+// Display label of an asset type code (e.g. "etf" -> "ETF" / "קרן סל")
+const typeLabel = (type) => t("assetTypes")[type] ?? type;
 
-// Cash holdings have free-text names, usually in Hebrew. In English they are shown with
-// a matching English name; the stored name never changes.
+// Cash holdings have free-text names, often in Hebrew. In English they are shown with
+// a matching English name (Hebrew name -> English name); the stored name never changes.
 const CASH_NAMES_EN = {
   'עו"ש': "Checking account",
   "עו״ש": "Checking account",
@@ -260,7 +275,7 @@ const HEBREW = /[\u0590-\u05FF]/;
 
 // Display name of a holding in the current language
 function holdingName(name, type) {
-  if (currentLang !== "en" || type !== "מזומן" || !HEBREW.test(name)) return name;
+  if (currentLang !== "en" || type !== "cash" || !HEBREW.test(name)) return name;
   return CASH_NAMES_EN[name.trim()] ?? "ILS cash";
 }
 
@@ -273,9 +288,11 @@ function applyStaticTranslations() {
   document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
   document.querySelectorAll("[data-i18n-aria]").forEach((el) => { el.setAttribute("aria-label", t(el.dataset.i18nAria)); });
-  // Asset-type options keep their stored (Hebrew) value and show a translated label
+  // Asset-type options keep their stored code as the value and show a translated label
   document.querySelectorAll("#type option").forEach((opt) => { opt.textContent = typeLabel(opt.value); });
+  // Language buttons always show each language's own name
   document.querySelectorAll(".lang-switch button").forEach((btn) => {
+    btn.querySelector(".lang-name").textContent = LANGS[btn.dataset.lang].name;
     btn.setAttribute("aria-pressed", btn.dataset.lang === currentLang);
   });
 }
