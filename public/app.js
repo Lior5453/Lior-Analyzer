@@ -1,6 +1,7 @@
 // Portfolio Analyzer - client-side logic: holdings form and table, allocation chart,
 // performance comparison, display currency and the analyst chat.
-// Holdings and chat history are stored on the server (SQLite) and loaded through the /api endpoints.
+// Holdings and chat history are stored on the server (in the signed-in user's private portfolio)
+// and loaded through the /api endpoints. Until the user signs in, only the sign-in screen is shown.
 // All user-facing text comes from the translation files, through i18n.js (t(), typeLabel(), holdingName()).
 const LEGACY_STORAGE_KEY = "portfolio-holdings"; // used by older versions that saved holdings in the browser
 const CURRENCY_STORAGE_KEY = "portfolio-currency";
@@ -54,9 +55,42 @@ async function api(method, url, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401) showLogin(); // not signed in, or the session expired
   if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status, data });
   return data;
 }
+
+// ---------- Sign-in ----------
+// After a failed sign-in the server sends the browser to /?auth_error=<code>; the code is kept
+// (so the message follows a language switch) and removed from the address bar.
+const authError = new URLSearchParams(location.search).get("auth_error");
+if (authError) history.replaceState(null, "", location.pathname);
+
+function showLogin() {
+  $("#app").hidden = true;
+  $("#user-box").hidden = true;
+  $("#login-screen").hidden = false;
+  updateLoginError();
+}
+
+function updateLoginError() {
+  const el = $("#login-error");
+  el.hidden = !authError;
+  if (authError) el.textContent = t("authErrors")[authError] || t("authErrors").failed;
+}
+
+// Shows the app. `me` comes from /api/me; in local mode (auth: false) there is no user box.
+function showApp(me) {
+  $("#login-screen").hidden = true;
+  $("#app").hidden = false;
+  $("#user-box").hidden = !(me.auth && me.user);
+  if (me.user) $("#user-email").textContent = me.user.email;
+}
+
+$("#logout-btn").addEventListener("click", async () => {
+  try { await api("POST", "/auth/logout"); } catch {}
+  location.replace("/");
+});
 
 // Reads holdings saved in the browser by older versions (before the database), if any
 function readLegacyHoldings() {
@@ -720,6 +754,7 @@ async function askAnalyst(question) {
       // The analyst answers in the question's language; `lang` is used only when no question was typed.
       body: JSON.stringify({ question, lang: currentLang, currency: state.currency }),
     });
+    if (res.status === 401) showLogin();
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       throw new Error(t("analystErrors")[data.error] || t("analystGeneric"));
@@ -807,6 +842,7 @@ function refreshDynamicText() {
   applyTypeMode();
   updateHistoryHead();
   threadEl.querySelectorAll(".q[data-question]").forEach((q) => { q.innerHTML = questionLine(q.dataset.question); });
+  updateLoginError();
 }
 
 document.addEventListener("langchange", () => {
@@ -855,6 +891,12 @@ async function start() {
   makeFormatters();
   refreshDynamicText();
   render();
+  // Signed in (or local mode)? Otherwise api() has already shown the sign-in screen.
+  try { showApp(await api("GET", "/api/me")); }
+  catch (err) {
+    if (err.status === 401) { document.documentElement.classList.add("ready"); return; }
+    showApp({ auth: false }); // server problem: show the app, which reports what fails to load
+  }
   document.documentElement.classList.add("ready"); // the page is shown once its text is in place
   // Restore the saved currency (needs the exchange rate first)
   try { if (localStorage.getItem(CURRENCY_STORAGE_KEY) === "USD") setCurrency("USD"); } catch {}

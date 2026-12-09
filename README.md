@@ -1,6 +1,6 @@
 # Portfolio Analyzer
 
-A web app for tracking and analyzing a personal investment portfolio: enter your holdings, see the allocation in a chart, compare your performance against 100% SPY / QQQM, and ask an analyst powered by **Google Gemini AI** questions about your portfolio. Available in **Hebrew and English**, with amounts in **shekels or dollars**.
+A web app for tracking and analyzing a personal investment portfolio: enter your holdings, see the allocation in a chart, compare your performance against 100% SPY / QQQM, and ask an analyst powered by **Google Gemini AI** questions about your portfolio. Available in **Hebrew and English**, with amounts in **shekels or dollars**. Each user **signs in with Google** and gets a private portfolio and chat; on your own computer it also runs with no sign-in at all.
 
 ![Portfolio Analyzer - English view with holdings, asset allocation chart and the analyst](docs/screenshot.png)
 
@@ -50,6 +50,15 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 - If the primary model (`gemini-3.5-flash`) is overloaded or doesn't respond within 25 seconds, the server automatically falls back to a backup model (`gemini-3.5-flash-lite`).
 - **Chat history with a smart context window** - see below.
 - ⚠️ The analysis is for educational purposes only and is not investment advice.
+
+### 🔐 Accounts & sign-in (Google)
+- **Sign in with Google:** visitors see a sign-in screen, and after signing in each user has their **own private portfolio and analyst chat**. Nobody can see or change another user's data: every request is checked against the signed-in user, and a holding of another user is answered with "not found".
+- No passwords are stored. The server only keeps the user's Google account id, email and name.
+- **Sessions:** after sign-in the browser gets a random session token in a cookie (`HttpOnly`, `SameSite=Lax`, and `Secure` on HTTPS) for **30 days**. Only a SHA-256 hash of the token is stored in the database. **Sign out** (next to your email at the top) ends the session.
+- **Protection against cross-site requests (CSRF):** requests that change data are accepted only from the site's own pages (their `Origin` header must match the site), and sign-in uses a one-time `state` and `nonce` checked on Google's reply.
+- **The owner's existing data:** the portfolio and chat saved before accounts existed go to the owner (`OWNER_EMAIL`) on their first Google sign-in.
+- **Invite-only (optional):** with `ALLOWED_EMAILS` set, only those emails (and the owner) can sign in; others see "invite-only".
+- **Local mode:** when Google sign-in isn't configured (no `GOOGLE_CLIENT_ID`), there is no sign-in screen and everything belongs to one built-in local user - the way the app always worked on your own computer.
 
 ### 💾 Database & chat memory (SQLite or PostgreSQL)
 - **Two storage options, same features:**
@@ -137,7 +146,7 @@ Then open http://localhost:8000 in your browser.
 
 ### Settings (environment variables)
 
-All settings are read from environment variables. Locally, put them in the `.env` file (see `.env.example`); variables already set in the environment take precedence over `.env`. On a hosting service, set them in its dashboard.
+All settings are read from environment variables. Locally, put them in the `.env` file: copy `.env.example`, which is grouped into three sections (the analyst, the cloud database, Google sign-in) with setup steps for each. Every section is optional, and values go right after `=` with no spaces or quotes. Variables already set in the environment take precedence over `.env`. On a hosting service, set them in its dashboard.
 
 | Variable | Required | What it does |
 |----------|----------|--------------|
@@ -146,13 +155,38 @@ All settings are read from environment variables. Locally, put them in the `.env
 | `PORT` | No | The port the server listens on (default `8000`) |
 | `GEMINI_MODEL` | No | The analyst's model (default `gemini-3.5-flash`) |
 | `GEMINI_THINKING_LEVEL` | No | `minimal`, `low` (default), `medium` or `high` |
+| `GOOGLE_CLIENT_ID` | For sign-in | Google OAuth client id. Without it (and the secret) the server runs in local mode, with no sign-in |
+| `GOOGLE_CLIENT_SECRET` | For sign-in | Google OAuth client secret |
+| `PUBLIC_URL` | On a server | The site's address, e.g. `https://my-site.onrender.com` (default `http://localhost:<PORT>`). Google returns to `PUBLIC_URL/auth/callback`, and cookies are HTTPS-only when it starts with `https://` |
+| `OWNER_EMAIL` | No | Your Google email. On your first sign-in you get the data saved before accounts existed |
+| `ALLOWED_EMAILS` | No | Comma-separated emails allowed to sign in (invite-only). Empty = anyone with a Google account |
+
+### Optional: Google sign-in
+
+Without these settings the app runs in local mode (no sign-in). To turn on sign-in, create a Google OAuth client once (free):
+
+1. Open the [Google Cloud Console](https://console.cloud.google.com/) and create a project (e.g. "Portfolio Analyzer").
+2. Go to **Google Auth Platform** and click **Get started**: enter the app name and your email, choose **External** as the audience, and finish.
+3. Under **Audience**, add your own Gmail address as a **test user**. While the app is in "Testing", only test users can sign in (good for now); click **Publish app** when the site goes public.
+4. Under **Clients**, click **Create client** → application type **Web application**. Under **Authorized redirect URIs** add `http://localhost:8000/auth/callback` (and later the hosted site's `https://.../auth/callback`). Click **Create**.
+5. Copy the **Client ID** and **Client secret** into your `.env`, with your email as the owner:
+
+   ```
+   GOOGLE_CLIENT_ID=...apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=...
+   OWNER_EMAIL=you@gmail.com
+   ```
+
+6. Restart the server (the startup message says `Sign-in: Google`) and open http://localhost:8000. Sign in with your Google account: your existing portfolio and chat are moved to your account.
+
+> The client secret is private, like an API key: keep it only in `.env`. A new redirect URI can take a few minutes to start working at Google ([Google's guide](https://support.google.com/cloud/answer/15549257)).
 
 ### Optional: use a cloud database (Neon)
 
 By default the data is stored in the local file `data/portfolio.db`. To store it in a free cloud PostgreSQL database instead:
 
 1. Sign up at [Neon](https://neon.com) and create a project. Pick the region **AWS Europe Central 1 (Frankfurt)**, the closest to Israel (the hosted server will run in Frankfurt too).
-2. On the project dashboard click **Connect** and copy the connection string. It looks like `postgresql://user:password@ep-....eu-central-1.aws.neon.tech/neondb?sslmode=require`.
+2. On the project dashboard click **Connect** and copy the **direct** connection string (with "Connection pooling" off: the server keeps its own small pool of connections). It looks like `postgresql://user:password@ep-....eu-central-1.aws.neon.tech/neondb?sslmode=require`.
 3. Add it to your `.env` file:
 
    ```
@@ -169,19 +203,27 @@ By default the data is stored in the local file `data/portfolio.db`. To store it
 
 | Table | Columns |
 |-------|---------|
-| `portfolios` | `id` (PK), `name`, `created_at` |
+| `users` | `id` (PK), `google_sub` (Google's account id, unique), `email`, `name`, `created_at`, `last_login_at` |
+| `sessions` | `token_hash` (PK, SHA-256 of the cookie token), `user_id` (FK → users), `expires_at` (Unix time) |
+| `portfolios` | `id` (PK), `name`, `created_at`, `user_id` (FK → users, one portfolio per user) |
 | `holdings` | `id` (PK), `portfolio_id` (FK → portfolios), `symbol`, `asset_type` (type code, e.g. `etf`), `quantity`, `unit_price` |
 | `chat_messages` | `id` (PK), `portfolio_id` (FK → portfolios), `role` (`user` \| `assistant`), `content`, `created_at` |
 | `schema_version` | `version` - the schema changes already applied |
 
 The same schema is used in SQLite and PostgreSQL (in PostgreSQL, ids are identity columns, numbers are `DOUBLE PRECISION` and dates are `TIMESTAMPTZ`).
 
-A **"Default Portfolio"** is created automatically on first run. `unit_price` is the last known price in ILS (from Yahoo Finance or entered manually).
+Each user's portfolio is created automatically the first time they use the app. Deleting a user deletes their sessions, portfolio, holdings and chat (`ON DELETE CASCADE`). `unit_price` is the last known price in ILS (from Yahoo Finance or entered manually).
 
 ## API
 
+Every `/api` endpoint except `/api/status` needs a signed-in user (otherwise `401`) and works only on that user's own data. `POST` / `PUT` / `DELETE` requests must come from the site's own pages (otherwise `403`).
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
+| `GET` | `/auth/login` | Starts Google sign-in (redirects to Google) |
+| `GET` | `/auth/callback` | Google returns here; starts the session and redirects to `/` (or to `/?auth_error=...`) |
+| `POST` | `/auth/logout` | Sign out |
+| `GET` | `/api/me` | The signed-in user (`{"user": {...}, "auth": true}`) |
 | `GET` | `/api/quote?symbol=AAPL` | Live price from Yahoo Finance, converted to ILS, plus the asset class (`instrumentType`). Also used for the USD/ILS rate (`USDILS=X`) |
 | `GET` | `/api/compare?range=1y&currency=ILS` | Portfolio vs. 100% SPY / 100% QQQM returns (`range`: `1mo`, `6mo`, `1y`, `5y`; `currency`: `ILS`, `USD`) |
 | `GET` | `/api/portfolio` | The portfolio and its holdings |
@@ -192,7 +234,7 @@ A **"Default Portfolio"** is created automatically on first run. `unit_price` is
 | `POST` | `/api/analyze` | Ask the analyst (`{"question": "...", "lang": "he", "currency": "ILS"}`). The answer is streamed as NDJSON lines: `{"delta": "..."}` pieces, then `{"done": true}` |
 | `GET` | `/api/history?limit=100` | Recent chat messages |
 | `DELETE` | `/api/history` | Clear the chat history |
-| `GET` | `/api/status` | Whether the analyst (API key) is available |
+| `GET` | `/api/status` | Whether the analyst (API key) and Google sign-in are available |
 
 ## Project Structure
 
@@ -205,7 +247,7 @@ Portfolio-Analyzer/
 │   │   ├── he.json      # All Hebrew UI text
 │   │   └── en.json      # All English UI text
 │   ├── i18n.js          # Loads the translation files and switches language
-│   └── app.js           # Client-side logic: holdings, charts, currency, API calls
+│   └── app.js           # Client-side logic: sign-in screen, holdings, charts, currency, API calls
 ├── docs/
 │   └── screenshot.png   # Screenshot used in this README
 ├── data/                # Created at runtime - local SQLite database portfolio.db (not committed)
@@ -226,7 +268,7 @@ Portfolio-Analyzer/
 
 ## Testing
 
-After a change, check the main flows in a browser at desktop and phone widths, in both languages: add a holding by symbol (price and type are filled in automatically), add cash, edit, delete, switch to "by type", open "Compare", switch ₪ / $, and ask the analyst a question in Hebrew and in English.
+After a change, check the main flows in a browser at desktop and phone widths, in both languages: add a holding by symbol (price and type are filled in automatically), add cash, edit, delete, switch to "by type", open "Compare", switch ₪ / $, and ask the analyst a question in Hebrew and in English. With sign-in on, also check that a second Google account sees an empty portfolio of its own, and that signing out returns to the sign-in screen.
 
 ## Tech Stack
 

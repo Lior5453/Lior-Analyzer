@@ -309,3 +309,18 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .legend .label { flex: 1; color: var(--text-primary); }
 .legend .pct { font-weight: 600; font-variant-numeric: tabular-nums; }
 .legend .val { color: var(--text-muted); font-variant-numeric: tabular-nums; min-width: 80px; text-align: end; }
+
+/* Sign-in */
+.user-box { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.user-email { font-size: 0.85rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.user-box .btn-secondary { padding: 4px 12px; }
+.login-card { max-width: 440px; margin: 48px auto; text-align: center; }
+.login-card h2 { margin-top: 0; }
+.login-card p { color: var(--text-secondary); }
+.google-btn {
+  display: inline-flex; align-items: center; gap: 10px; margin: 8px 0;
+  text-decoration: none; border-radius: 8px;
+}
+.google-btn svg { width: 20px; height: 20px; background: #fff; border-radius: 50%; padding: 2px; }
+.login-error { color: var(--danger); }
+.login-note { font-size: 0.8rem; }
