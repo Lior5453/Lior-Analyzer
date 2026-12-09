@@ -146,7 +146,7 @@ Then open http://localhost:8000 in your browser.
 
 ### Settings (environment variables)
 
-All settings are read from environment variables. Locally, put them in the `.env` file (see `.env.example`); variables already set in the environment take precedence over `.env`. On a hosting service, set them in its dashboard.
+All settings are read from environment variables. Locally, put them in the `.env` file: copy `.env.example`, which is grouped into three sections (the analyst, the cloud database, Google sign-in) with setup steps for each. Every section is optional, and values go right after `=` with no spaces or quotes. Variables already set in the environment take precedence over `.env`. On a hosting service, set them in its dashboard.
 
 | Variable | Required | What it does |
 |----------|----------|--------------|
@@ -186,7 +186,7 @@ Without these settings the app runs in local mode (no sign-in). To turn on sign-
 By default the data is stored in the local file `data/portfolio.db`. To store it in a free cloud PostgreSQL database instead:
 
 1. Sign up at [Neon](https://neon.com) and create a project. Pick the region **AWS Europe Central 1 (Frankfurt)**, the closest to Israel (the hosted server will run in Frankfurt too).
-2. On the project dashboard click **Connect** and copy the connection string. It looks like `postgresql://user:password@ep-....eu-central-1.aws.neon.tech/neondb?sslmode=require`.
+2. On the project dashboard click **Connect** and copy the **direct** connection string (with "Connection pooling" off: the server keeps its own small pool of connections). It looks like `postgresql://user:password@ep-....eu-central-1.aws.neon.tech/neondb?sslmode=require`.
 3. Add it to your `.env` file:
 
    ```
