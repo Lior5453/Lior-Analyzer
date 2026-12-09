@@ -1,1 +1,4 @@
 google-genai>=2.0
+# PostgreSQL driver and connection pool (used only when DATABASE_URL is set)
+psycopg[binary]>=3.2
+psycopg-pool>=3.2

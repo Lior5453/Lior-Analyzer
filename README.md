@@ -24,7 +24,7 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 - A donut chart showing the **portfolio allocation in percentages**, with the total value in the center.
 - Three views, each with its own title: **Asset allocation** (by asset), **Type allocation** (by asset type) and **Compare** (see below). The title and view buttons stay in place when switching.
 - A holdings table with quantity, price, value and percentage of the portfolio, including edit and delete. Cash rows show only their value.
-- Holdings are saved in a local **SQLite database**, so they persist across refreshes, browsers and server restarts.
+- Holdings are saved in a database (a local **SQLite** file, or a cloud **PostgreSQL** database such as Neon), so they persist across refreshes, browsers and server restarts.
 
 ### 🏷️ Asset types
 - Supported types: **stocks, bonds, ETFs, mutual funds, crypto, cash** and **other**. The type is used for the "by type" view and by the analyst to assess risk and diversification.
@@ -51,8 +51,12 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 - **Chat history with a smart context window** - see below.
 - ⚠️ The analysis is for educational purposes only and is not investment advice.
 
-### 💾 Database & chat memory (SQLite)
-- All data is stored in `data/portfolio.db` (created automatically on first run, never committed).
+### 💾 Database & chat memory (SQLite or PostgreSQL)
+- **Two storage options, same features:**
+  - **Local (default):** a SQLite file, `data/portfolio.db`, created automatically on first run and never committed. No setup needed.
+  - **Cloud:** a **PostgreSQL** database (e.g. a free [Neon](https://neon.com) project), used when `DATABASE_URL` is set. This is what the public, hosted version of the site will use, since a free cloud server loses its local files every time it restarts. See [Use a cloud database](#optional-use-a-cloud-database-neon).
+- With PostgreSQL the server keeps a small pool of open connections (a cloud connection takes a few hundred milliseconds to open), closes idle ones after 2 minutes so Neon can sleep and save its free compute hours, and checks each connection before use, so it recovers by itself after Neon wakes up.
+- **Schema versions:** the tables are created and upgraded automatically on startup. Each schema change runs once; the applied version is kept in the `schema_version` table.
 - **Full chat history** is stored in the database and reloaded on page load, so conversations persist across refreshes.
 - **Sliding context window:** only the **last 10 conversation turns** (a turn = a question + its answer) are sent to Gemini, together with the current portfolio. This keeps the analyst aware of earlier context (age, goals, follow-ups) while preventing context bloat and keeping latency low.
 - A question and its answer are saved together, only after a successful reply, so the history never contains a question without an answer.
@@ -131,6 +135,34 @@ Then open http://localhost:8000 in your browser.
 - **Another port:** set the `PORT` environment variable (e.g. `PORT=8001 python server.py`).
 - **After changing `server.py`**, stop the server (Ctrl+C) and start it again. Changes to files in `public/` only need a browser refresh (Ctrl+Shift+R).
 
+### Settings (environment variables)
+
+All settings are read from environment variables. Locally, put them in the `.env` file (see `.env.example`); variables already set in the environment take precedence over `.env`. On a hosting service, set them in its dashboard.
+
+| Variable | Required | What it does |
+|----------|----------|--------------|
+| `GEMINI_API_KEY` | For the analyst | Google Gemini API key. Without it, everything except the analyst works |
+| `DATABASE_URL` | No | PostgreSQL connection string (e.g. Neon). Empty = local SQLite file `data/portfolio.db` |
+| `PORT` | No | The port the server listens on (default `8000`) |
+| `GEMINI_MODEL` | No | The analyst's model (default `gemini-3.5-flash`) |
+| `GEMINI_THINKING_LEVEL` | No | `minimal`, `low` (default), `medium` or `high` |
+
+### Optional: use a cloud database (Neon)
+
+By default the data is stored in the local file `data/portfolio.db`. To store it in a free cloud PostgreSQL database instead:
+
+1. Sign up at [Neon](https://neon.com) and create a project. Pick the region **AWS Europe Central 1 (Frankfurt)**, the closest to Israel (the hosted server will run in Frankfurt too).
+2. On the project dashboard click **Connect** and copy the connection string. It looks like `postgresql://user:password@ep-....eu-central-1.aws.neon.tech/neondb?sslmode=require`.
+3. Add it to your `.env` file:
+
+   ```
+   DATABASE_URL=postgresql://...
+   ```
+
+4. Restart the server. The startup message shows which database is used (`Database: PostgreSQL (...)` or `Database: SQLite (...)`), and the tables are created automatically.
+
+> The connection string contains a password: keep it only in `.env` (never committed). Remove the line to go back to the local file. Moving your existing local data to the cloud database is a separate step that is coming next.
+
 ---
 
 ## Database Schema
@@ -140,6 +172,9 @@ Then open http://localhost:8000 in your browser.
 | `portfolios` | `id` (PK), `name`, `created_at` |
 | `holdings` | `id` (PK), `portfolio_id` (FK → portfolios), `symbol`, `asset_type` (type code, e.g. `etf`), `quantity`, `unit_price` |
 | `chat_messages` | `id` (PK), `portfolio_id` (FK → portfolios), `role` (`user` \| `assistant`), `content`, `created_at` |
+| `schema_version` | `version` - the schema changes already applied |
+
+The same schema is used in SQLite and PostgreSQL (in PostgreSQL, ids are identity columns, numbers are `DOUBLE PRECISION` and dates are `TIMESTAMPTZ`).
 
 A **"Default Portfolio"** is created automatically on first run. `unit_price` is the last known price in ILS (from Yahoo Finance or entered manually).
 
@@ -173,8 +208,8 @@ Portfolio-Analyzer/
 │   └── app.js           # Client-side logic: holdings, charts, currency, API calls
 ├── docs/
 │   └── screenshot.png   # Screenshot used in this README
-├── data/                # Created at runtime - SQLite database portfolio.db (not committed)
-├── server.py            # Python server: static files, REST API, SQLite data layer, Gemini & Yahoo Finance
+├── data/                # Created at runtime - local SQLite database portfolio.db (not committed)
+├── server.py            # Python server: static files, REST API, data layer (SQLite / PostgreSQL), Gemini & Yahoo Finance
 ├── requirements.txt     # Python dependencies
 ├── .env.example         # Template for your .env file, with API key setup steps
 └── .gitignore
@@ -199,4 +234,4 @@ After a change, check the main flows in a browser at desktop and phone widths, i
 - **Backend:** Python (`http.server`)
 - **Market data:** Yahoo Finance API
 - **AI:** Google Gemini (`google-genai`)
-- **Database:** SQLite (built into Python, no setup needed)
+- **Database:** SQLite (built into Python, no setup needed) or PostgreSQL, e.g. Neon (`psycopg` + `psycopg-pool`)

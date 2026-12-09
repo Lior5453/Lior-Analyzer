@@ -9,5 +9,5 @@ cv/
 __pycache__/
 *.pyc
 
-# Local database (analyst conversation memory)
+# Local SQLite database (used when DATABASE_URL is not set)
 data/
