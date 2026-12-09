@@ -1,11 +1,15 @@
-"""Local server for the Portfolio Analyzer web app.
+"""Server for the Portfolio Analyzer web app (runs locally or on a hosting service).
 
 Serves the site's static files (public/) and adds API endpoints:
-  GET    /api/status               whether the analyst (Gemini API key) is available
+  GET    /auth/login               sign in with Google (redirects to Google, which returns to /auth/callback)
+  GET    /auth/callback            Google returns here after sign-in; starts a session (cookie)
+  POST   /auth/logout              sign out
+  GET    /api/status               whether the analyst (Gemini API key) and Google sign-in are available
+  GET    /api/me                   the signed-in user
   GET    /api/quote?symbol=AAPL    current market price (Yahoo Finance) and the price in ILS
   GET    /api/compare?range=1y&currency=ILS   portfolio performance vs. 100% SPY / 100% QQQM
                                      (range: 1mo, 6mo, 1y, 5y; currency: ILS or USD)
-  GET    /api/portfolio            the default portfolio and its holdings
+  GET    /api/portfolio            the user's portfolio and its holdings
   POST   /api/holdings             add a holding
   PUT    /api/holdings/<id>        update a holding
   DELETE /api/holdings/<id>        delete a holding
@@ -14,16 +18,26 @@ Serves the site's static files (public/) and adds API endpoints:
   GET    /api/history?limit=N      recent chat messages (for display after a page refresh)
   DELETE /api/history              clear the chat history
 
+Every /api endpoint except /api/status needs a signed-in user, and only reads or changes that
+user's own portfolio and chat. With no Google sign-in configured, the server runs in local mode
+(one built-in user, no sign-in).
+
 Data is stored in PostgreSQL when DATABASE_URL is set (e.g. Neon), otherwise in a local
 SQLite file (data/portfolio.db).
 """
 import atexit
+import base64
 import datetime
+import hashlib
+import hmac
+import http.cookies
 import itertools
 import json
 import math
 import os
+import secrets
 import sqlite3
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -95,6 +109,90 @@ load_env_file()
 
 
 # ======================================================================
+# Sign-in (Google) - settings and helpers
+# ======================================================================
+# With GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET set, every visitor signs in with Google and
+# gets a private portfolio and chat. Without them the server runs in "local mode": no sign-in,
+# one built-in user, which is how it works on your own computer with no setup.
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+AUTH_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
+# The site's public address. Google sends users back to PUBLIC_URL/auth/callback after sign-in,
+# so this exact address must also be listed in the Google OAuth client's "Authorized redirect URIs".
+PUBLIC_URL = os.environ.get("PUBLIC_URL", f"http://localhost:{PORT}").strip().rstrip("/")
+REDIRECT_URI = f"{PUBLIC_URL}/auth/callback"
+SECURE_COOKIES = PUBLIC_URL.startswith("https://")  # cookies are sent only over HTTPS on the real site
+# The site owner's Google email. On their first sign-in they get the portfolio saved before accounts existed.
+OWNER_EMAIL = os.environ.get("OWNER_EMAIL", "").strip().lower()
+# Optional invite list: comma-separated emails allowed to sign in. Empty = anyone with a Google account.
+ALLOWED_EMAILS = {e.strip().lower() for e in os.environ.get("ALLOWED_EMAILS", "").split(",") if e.strip()}
+
+SESSION_COOKIE = "session"
+STATE_COOKIE = "oauth_state"
+SESSION_DAYS = 30
+LOCAL_USER_SUB = "local"  # google_sub of the built-in local-mode user
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_ISSUERS = {"https://accounts.google.com", "accounts.google.com"}
+
+
+class SignInError(Exception):
+    """Sign-in failed; the message is the error code shown to the user (see authErrors in the locales)."""
+
+
+def google_sign_in_url(state, nonce):
+    """The Google page the browser is sent to for signing in."""
+    return GOOGLE_AUTH_URL + "?" + urllib.parse.urlencode({
+        "client_id": GOOGLE_CLIENT_ID,
+        "redirect_uri": REDIRECT_URI,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": state,
+        "nonce": nonce,
+        "prompt": "select_account",
+    })
+
+
+def google_identity(code, nonce):
+    """Exchanges the code Google sent back for the user's identity: (google_sub, email, name).
+
+    The ID token comes straight from Google's token endpoint over HTTPS, authenticated with the
+    client secret, so its claims can be trusted without checking its signature (OpenID Connect
+    Core 3.1.3.7). The issuer, audience, expiry, nonce and email verification are still checked.
+    """
+    body = urllib.parse.urlencode({
+        "code": code,
+        "client_id": GOOGLE_CLIENT_ID,
+        "client_secret": GOOGLE_CLIENT_SECRET,
+        "redirect_uri": REDIRECT_URI,
+        "grant_type": "authorization_code",
+    }).encode()
+    req = urllib.request.Request(GOOGLE_TOKEN_URL, data=body,
+                                 headers={"Content-Type": "application/x-www-form-urlencoded"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            id_token = json.load(r)["id_token"]
+        payload = id_token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except Exception as e:  # network error, rejected code, malformed answer
+        print(f"[auth] token exchange failed: {type(e).__name__}: {e}")
+        raise SignInError("failed")
+    if (claims.get("iss") not in GOOGLE_ISSUERS or claims.get("aud") != GOOGLE_CLIENT_ID
+            or claims.get("exp", 0) < time.time() or not hmac.compare_digest(str(claims.get("nonce", "")), nonce)):
+        print("[auth] the ID token failed validation")
+        raise SignInError("failed")
+    email = str(claims.get("email", "")).lower()
+    if not email or claims.get("email_verified") is not True:
+        raise SignInError("failed")
+    return str(claims["sub"]), email, str(claims.get("name", ""))[:200]
+
+
+def is_allowed(email):
+    """Whether this email may sign in (the invite list, when set, always includes the owner)."""
+    return not ALLOWED_EMAILS or email in ALLOWED_EMAILS or (OWNER_EMAIL and email == OWNER_EMAIL)
+
+
+# ======================================================================
 # Database (PostgreSQL in the cloud, SQLite on your computer)
 # ======================================================================
 # With DATABASE_URL set (e.g. a Neon connection string) the data is stored in PostgreSQL.
@@ -156,6 +254,47 @@ MIGRATIONS = [
             );
             CREATE INDEX IF NOT EXISTS idx_holdings_portfolio ON holdings(portfolio_id);
             CREATE INDEX IF NOT EXISTS idx_chat_portfolio ON chat_messages(portfolio_id, id);
+        """,
+    }),
+    # User accounts: a users table, sign-in sessions, and an owner for every portfolio.
+    # Portfolios created before this change have no owner (user_id NULL) until the owner signs in.
+    # Times in this migration are Unix timestamps (seconds), which both databases handle the same way.
+    (2, {
+        "sqlite": """
+            CREATE TABLE users (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                google_sub    TEXT NOT NULL UNIQUE,  -- Google's permanent account id
+                email         TEXT NOT NULL,
+                name          TEXT NOT NULL DEFAULT '',
+                created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+                last_login_at INTEGER
+            );
+            CREATE TABLE sessions (
+                token_hash TEXT PRIMARY KEY,  -- SHA-256 of the cookie token, never the token itself
+                user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                expires_at INTEGER NOT NULL
+            );
+            CREATE INDEX idx_sessions_user ON sessions(user_id);
+            ALTER TABLE portfolios ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
+            CREATE UNIQUE INDEX idx_portfolios_user ON portfolios(user_id);
+        """,
+        "postgres": """
+            CREATE TABLE users (
+                id            BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                google_sub    TEXT NOT NULL UNIQUE,  -- Google's permanent account id
+                email         TEXT NOT NULL,
+                name          TEXT NOT NULL DEFAULT '',
+                created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+                last_login_at BIGINT
+            );
+            CREATE TABLE sessions (
+                token_hash TEXT PRIMARY KEY,  -- SHA-256 of the cookie token, never the token itself
+                user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                expires_at BIGINT NOT NULL
+            );
+            CREATE INDEX idx_sessions_user ON sessions(user_id);
+            ALTER TABLE portfolios ADD COLUMN user_id BIGINT REFERENCES users(id) ON DELETE CASCADE;
+            CREATE UNIQUE INDEX idx_portfolios_user ON portfolios(user_id);
         """,
     }),
 ]
@@ -254,7 +393,7 @@ def get_connection():
 
 
 def init_db():
-    """Applies missing schema changes, seeds the default portfolio and upgrades old data."""
+    """Applies missing schema changes and upgrades old data."""
     if not USE_POSTGRES:
         os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     with get_connection() as conn:
@@ -264,7 +403,6 @@ def init_db():
             if version > current:
                 conn.run_script(scripts[DIALECT])
                 conn.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
-        get_default_portfolio_id(conn)
         migrate_asset_types(conn)
 
 
@@ -284,21 +422,105 @@ def migrate_asset_types(conn):
     )
 
 
-def get_default_portfolio_id(conn):
-    """Returns the id of the default (first) portfolio, creating it if needed."""
-    row = conn.execute("SELECT id FROM portfolios ORDER BY id LIMIT 1").fetchone()
-    if row:
-        return row["id"]
-    return conn.execute(
-        "INSERT INTO portfolios (name) VALUES (?) RETURNING id", (DEFAULT_PORTFOLIO_NAME,)
-    ).fetchone()["id"]
+# ---------- Users & sessions ----------
+def save_user(google_sub, email, name):
+    """Creates or updates the user who signed in, and returns their id."""
+    # One statement (an "upsert"), so two sign-ins at the same moment can't create the user twice
+    with get_connection() as conn:
+        return conn.execute(
+            "INSERT INTO users (google_sub, email, name, last_login_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (google_sub) DO UPDATE SET email = excluded.email, name = excluded.name, "
+            "last_login_at = excluded.last_login_at RETURNING id",
+            (google_sub, email, name, int(time.time())),
+        ).fetchone()["id"]
+
+
+def get_user(user_id):
+    """Returns the user's public details, or None."""
+    with get_connection() as conn:
+        row = conn.execute("SELECT id, email, name FROM users WHERE id = ?", (user_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def claim_unowned_portfolio(user_id):
+    """Gives the owner the portfolio created before user accounts existed (or in local mode).
+
+    Called when the owner (OWNER_EMAIL) signs in with Google and has no portfolio yet, so the
+    holdings and chat saved so far become theirs instead of staying unreachable.
+    """
+    with get_connection() as conn:
+        if conn.execute("SELECT 1 FROM portfolios WHERE user_id = ?", (user_id,)).fetchone():
+            return False
+        row = conn.execute(
+            "SELECT p.id FROM portfolios p LEFT JOIN users u ON u.id = p.user_id "
+            "WHERE p.user_id IS NULL OR u.google_sub = ? ORDER BY p.id LIMIT 1",
+            (LOCAL_USER_SUB,),
+        ).fetchone()
+        if not row:
+            return False
+        conn.execute("UPDATE portfolios SET user_id = ? WHERE id = ?", (user_id, row["id"]))
+        return True
+
+
+def hash_token(token):
+    """Session tokens are stored only as a hash, so a database leak doesn't give working sessions."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def create_session(user_id):
+    """Starts a session for the user and returns its token (sent to the browser as a cookie)."""
+    token = secrets.token_urlsafe(32)
+    now = int(time.time())
+    with get_connection() as conn:
+        conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))  # tidy up expired sessions
+        conn.execute("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+                     (hash_token(token), user_id, now + SESSION_DAYS * 86400))
+    return token
+
+
+def session_user_id(token):
+    """Returns the user id of a valid (unexpired) session token, or None."""
+    if not token:
+        return None
+    with get_connection() as conn:
+        row = conn.execute("SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?",
+                           (hash_token(token), int(time.time()))).fetchone()
+    return row["user_id"] if row else None
+
+
+def delete_session(token):
+    """Ends a session (sign out)."""
+    if token:
+        with get_connection() as conn:
+            conn.execute("DELETE FROM sessions WHERE token_hash = ?", (hash_token(token),))
+
+
+def local_user_id():
+    """The built-in user of local mode (no Google sign-in configured), created on first use."""
+    user_id = save_user(LOCAL_USER_SUB, OWNER_EMAIL or "local", "")
+    claim_unowned_portfolio(user_id)
+    return user_id
 
 
 # ---------- Portfolio & holdings ----------
-def get_portfolio():
-    """Returns the default portfolio with its holdings (in insertion order)."""
+# Every user has one private portfolio. All the functions below take the signed-in user's id
+# and only ever read or change that user's own portfolio.
+def portfolio_id_for(conn, user_id):
+    """Returns the id of the user's portfolio, creating it on first use."""
+    row = conn.execute("SELECT id FROM portfolios WHERE user_id = ?", (user_id,)).fetchone()
+    if row:
+        return row["id"]
+    # The page loads the portfolio and the chat at the same time, so two requests may get here
+    # together: ON CONFLICT lets the second one use the portfolio the first one created.
+    conn.execute("INSERT INTO portfolios (name, user_id) VALUES (?, ?) ON CONFLICT (user_id) DO NOTHING",
+                 (DEFAULT_PORTFOLIO_NAME, user_id))
+    return conn.execute("SELECT id FROM portfolios WHERE user_id = ?", (user_id,)).fetchone()["id"]
+
+
+def get_portfolio(user_id):
+    """Returns the user's portfolio with its holdings (in insertion order)."""
     with get_connection() as conn:
-        portfolio_id = get_default_portfolio_id(conn)
+        portfolio_id = portfolio_id_for(conn, user_id)
         portfolio = dict(conn.execute(
             "SELECT id, name, created_at FROM portfolios WHERE id = ?", (portfolio_id,)
         ).fetchone())
@@ -308,9 +530,9 @@ def get_portfolio():
     return portfolio
 
 
-def list_holdings():
-    """Returns the holdings of the default portfolio."""
-    return get_portfolio()["holdings"]
+def list_holdings(user_id):
+    """Returns the holdings of the user's portfolio."""
+    return get_portfolio(user_id)["holdings"]
 
 
 def validate_holding(data):
@@ -338,10 +560,10 @@ def validate_holding(data):
     return {"symbol": symbol, "asset_type": asset_type, "quantity": quantity, "unit_price": unit_price}
 
 
-def create_holding(fields):
-    """Adds a holding to the default portfolio and returns the new row."""
+def create_holding(user_id, fields):
+    """Adds a holding to the user's portfolio and returns the new row."""
     with get_connection() as conn:
-        portfolio_id = get_default_portfolio_id(conn)
+        portfolio_id = portfolio_id_for(conn, user_id)
         return dict(conn.execute(
             "INSERT INTO holdings (portfolio_id, symbol, asset_type, quantity, unit_price) VALUES (?, ?, ?, ?, ?) "
             f"RETURNING {HOLDING_COLUMNS}",
@@ -349,31 +571,33 @@ def create_holding(fields):
         ).fetchone())
 
 
-def update_holding(holding_id, fields):
-    """Updates a holding. Returns the updated row, or None if it does not exist."""
+def update_holding(user_id, holding_id, fields):
+    """Updates one of the user's holdings. Returns the updated row, or None if the user has no such holding."""
     with get_connection() as conn:
         row = conn.execute(
-            "UPDATE holdings SET symbol = ?, asset_type = ?, quantity = ?, unit_price = ? WHERE id = ? "
-            f"RETURNING {HOLDING_COLUMNS}",
-            (fields["symbol"], fields["asset_type"], fields["quantity"], fields["unit_price"], holding_id),
+            "UPDATE holdings SET symbol = ?, asset_type = ?, quantity = ?, unit_price = ? "
+            f"WHERE id = ? AND portfolio_id = ? RETURNING {HOLDING_COLUMNS}",
+            (fields["symbol"], fields["asset_type"], fields["quantity"], fields["unit_price"],
+             holding_id, portfolio_id_for(conn, user_id)),
         ).fetchone()
         return dict(row) if row else None
 
 
-def delete_holding(holding_id):
-    """Deletes a holding. Returns True if a row was deleted."""
+def delete_holding(user_id, holding_id):
+    """Deletes one of the user's holdings. Returns True if a row was deleted."""
     with get_connection() as conn:
-        return conn.execute("DELETE FROM holdings WHERE id = ?", (holding_id,)).rowcount > 0
+        return conn.execute("DELETE FROM holdings WHERE id = ? AND portfolio_id = ?",
+                            (holding_id, portfolio_id_for(conn, user_id))).rowcount > 0
 
 
-def import_holdings(items):
-    """Imports holdings into the default portfolio, only if it is still empty (one-time migration).
+def import_holdings(user_id, items):
+    """Imports holdings into the user's portfolio, only if it is still empty (one-time migration).
 
     Returns the number of imported holdings.
     """
     holdings = [validate_holding(item) for item in items[:200]]
     with get_connection() as conn:
-        portfolio_id = get_default_portfolio_id(conn)
+        portfolio_id = portfolio_id_for(conn, user_id)
         if conn.execute("SELECT 1 FROM holdings WHERE portfolio_id = ? LIMIT 1", (portfolio_id,)).fetchone():
             return 0
         conn.executemany(
@@ -384,41 +608,40 @@ def import_holdings(items):
 
 
 # ---------- Chat messages ----------
-def get_recent_messages(limit):
-    """Returns the last `limit` chat messages of the default portfolio, oldest first."""
+def get_recent_messages(user_id, limit):
+    """Returns the user's last `limit` chat messages, oldest first."""
     with get_connection() as conn:
-        portfolio_id = get_default_portfolio_id(conn)
         rows = conn.execute(
             "SELECT id, role, content, created_at FROM chat_messages "
             "WHERE portfolio_id = ? ORDER BY id DESC LIMIT ?",
-            (portfolio_id, limit),
+            (portfolio_id_for(conn, user_id), limit),
         ).fetchall()
     return [dict(r) for r in reversed(rows)]
 
 
-def get_context_window():
-    """Returns the sliding window sent to Gemini: the last CONTEXT_TURNS turns (user + assistant)."""
-    messages = get_recent_messages(CONTEXT_TURNS * 2)
+def get_context_window(user_id):
+    """Returns the sliding window sent to Gemini: the user's last CONTEXT_TURNS turns (user + assistant)."""
+    messages = get_recent_messages(user_id, CONTEXT_TURNS * 2)
     # The window must start with a user message.
     while messages and messages[0]["role"] != "user":
         messages.pop(0)
     return messages
 
 
-def save_turn(question, answer):
-    """Saves the user question and the assistant answer together, in one transaction."""
+def save_turn(user_id, question, answer):
+    """Saves the user's question and the assistant's answer together, in one transaction."""
     with get_connection() as conn:
-        portfolio_id = get_default_portfolio_id(conn)
+        portfolio_id = portfolio_id_for(conn, user_id)
         conn.executemany(
             "INSERT INTO chat_messages (portfolio_id, role, content) VALUES (?, ?, ?)",
             [(portfolio_id, "user", question), (portfolio_id, "assistant", answer)],
         )
 
 
-def clear_chat_history():
-    """Deletes all chat messages of the default portfolio."""
+def clear_chat_history(user_id):
+    """Deletes all of the user's chat messages."""
     with get_connection() as conn:
-        conn.execute("DELETE FROM chat_messages WHERE portfolio_id = ?", (get_default_portfolio_id(conn),))
+        conn.execute("DELETE FROM chat_messages WHERE portfolio_id = ?", (portfolio_id_for(conn, user_id),))
 
 
 # ======================================================================
@@ -792,6 +1015,31 @@ def json_default(value):
     raise TypeError(f"{type(value).__name__} is not JSON serializable")
 
 
+def make_cookie(name, value, max_age, path="/"):
+    """A Set-Cookie value. HttpOnly: page scripts can't read it. SameSite=Lax: other sites can't send it
+    with their requests (it is still sent when Google redirects back to us). Secure: HTTPS only."""
+    parts = [f"{name}={value}", f"Path={path}", f"Max-Age={max_age}", "HttpOnly", "SameSite=Lax"]
+    if SECURE_COOKIES:
+        parts.append("Secure")
+    return "; ".join(parts)
+
+
+# Endpoints that work without signing in
+PUBLIC_PATHS = {"/api/status", "/auth/logout"}
+
+_local_user_id = None
+_local_user_lock = threading.Lock()
+
+
+def local_mode_user_id():
+    """The built-in user's id in local mode, looked up once (the lock keeps parallel first requests in step)."""
+    global _local_user_id
+    with _local_user_lock:
+        if _local_user_id is None:
+            _local_user_id = local_user_id()
+    return _local_user_id
+
+
 class BadRequest(Exception):
     """Invalid client input; answered with HTTP 400."""
 
@@ -811,19 +1059,25 @@ class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
         # Static files: the browser must check for a newer version on every load (a cheap 304 if unchanged),
         # so after an update it never runs an old app.js against the new server.
-        if not self.path.startswith("/api/"):
+        # (API and sign-in replies set their own Cache-Control.)
+        if not self.path.startswith(("/api/", "/auth/")):
             self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
     # ---------- Routing ----------
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith("/auth/"):
+            return self.handle_auth(parsed)
         if not parsed.path.startswith("/api/"):
             return super().do_GET()
         self.handle_api(self.api_get, parsed)
 
     def do_POST(self):
-        self.handle_api(self.api_post, urllib.parse.urlparse(self.path))
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/auth/logout":
+            return self.handle_api(self.auth_logout, parsed)
+        self.handle_api(self.api_post, parsed)
 
     def do_PUT(self):
         self.handle_api(self.api_put, urllib.parse.urlparse(self.path))
@@ -832,8 +1086,19 @@ class Handler(SimpleHTTPRequestHandler):
         self.handle_api(self.api_delete, urllib.parse.urlparse(self.path))
 
     def handle_api(self, method, parsed):
-        """Runs an API method and turns common errors into JSON responses."""
+        """Checks the request, finds the signed-in user, runs an API method, and turns common errors into JSON.
+
+        Every endpoint except the public ones needs a signed-in user (self.user_id); requests that
+        change data must come from the site's own pages (see same_origin).
+        """
         try:
+            if self.command != "GET" and not self.same_origin():
+                return self.send_json(403, {"error": "bad_origin"})
+            self.user_id = None
+            if parsed.path not in PUBLIC_PATHS:
+                self.user_id = self.current_user_id()
+                if self.user_id is None:
+                    return self.send_json(401, {"error": "unauthorized"})
             method(parsed)
         except BadRequest as e:
             self.send_json(400, {"error": "bad_request", "detail": str(e)})
@@ -849,16 +1114,18 @@ class Handler(SimpleHTTPRequestHandler):
     def api_get(self, parsed):
         path = parsed.path
         if path == "/api/status":
-            return self.send_json(200, {"analyst": has_api_key()})
+            return self.send_json(200, {"analyst": has_api_key(), "auth": AUTH_ENABLED})
+        if path == "/api/me":
+            return self.send_json(200, {"user": get_user(self.user_id), "auth": AUTH_ENABLED})
         if path == "/api/portfolio":
-            return self.send_json(200, get_portfolio())
+            return self.send_json(200, get_portfolio(self.user_id))
         if path == "/api/history":
             params = urllib.parse.parse_qs(parsed.query)
             try:
                 limit = max(1, min(int(params.get("limit", [HISTORY_DISPLAY_LIMIT])[0]), 1000))
             except ValueError:
                 raise BadRequest("limit must be a number")
-            return self.send_json(200, {"messages": get_recent_messages(limit), "context_turns": CONTEXT_TURNS})
+            return self.send_json(200, {"messages": get_recent_messages(self.user_id, limit), "context_turns": CONTEXT_TURNS})
         if path == "/api/quote":
             return self.handle_quote(parsed)
         if path == "/api/compare":
@@ -870,36 +1137,36 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/analyze":
             return self.handle_analyze()
         if path == "/api/holdings":
-            holding = create_holding(self.read_holding())
+            holding = create_holding(self.user_id, self.read_holding())
             return self.send_json(201, holding)
         if path == "/api/holdings/import":
             items = self.read_json().get("holdings")
             if not isinstance(items, list):
                 raise BadRequest("holdings must be a list")
             try:
-                imported = import_holdings(items)
+                imported = import_holdings(self.user_id, items)
             except ValueError as e:
                 raise BadRequest(str(e))
-            return self.send_json(200, {"imported": imported, "portfolio": get_portfolio()})
+            return self.send_json(200, {"imported": imported, "portfolio": get_portfolio(self.user_id)})
         self.send_json(404, {"error": "not found"})
 
     def api_put(self, parsed):
         holding_id = parse_holding_id(parsed.path)
         if holding_id is None:
             return self.send_json(404, {"error": "not found"})
-        holding = update_holding(holding_id, self.read_holding())
+        holding = update_holding(self.user_id, holding_id, self.read_holding())
         if holding is None:
             return self.send_json(404, {"error": "holding not found"})
         self.send_json(200, holding)
 
     def api_delete(self, parsed):
         if parsed.path == "/api/history":
-            clear_chat_history()
+            clear_chat_history(self.user_id)
             return self.send_json(200, {"ok": True})
         holding_id = parse_holding_id(parsed.path)
         if holding_id is None:
             return self.send_json(404, {"error": "not found"})
-        if not delete_holding(holding_id):
+        if not delete_holding(self.user_id, holding_id):
             return self.send_json(404, {"error": "holding not found"})
         self.send_json(200, {"ok": True})
 
@@ -923,7 +1190,7 @@ class Handler(SimpleHTTPRequestHandler):
         currency = parse_currency(params.get("currency", ["ILS"])[0])
         if range_key not in COMPARE_RANGES:
             raise BadRequest(f"range must be one of: {', '.join(COMPARE_RANGES)}")
-        holdings = list_holdings()
+        holdings = list_holdings(self.user_id)
         if not holdings:
             return self.send_json(409, {"error": "empty_portfolio"})
         try:
@@ -941,8 +1208,8 @@ class Handler(SimpleHTTPRequestHandler):
         lang = body.get("lang") if body.get("lang") in ANSWER_LANGUAGES else "he"
         currency = parse_currency(body.get("currency"))
         # The portfolio and the context window are read from the database (the source of truth).
-        holdings = list_holdings()
-        context_messages = get_context_window()
+        holdings = list_holdings(self.user_id)
+        context_messages = get_context_window(self.user_id)
         stream = analyze_stream(question, holdings, context_messages, lang, currency)
         try:
             first = next(stream, None)  # errors before the answer starts get a normal JSON error reply
@@ -977,8 +1244,93 @@ class Handler(SimpleHTTPRequestHandler):
             print(f"[analyst] stream broke: {type(e).__name__}: {e}")
             return self.write_line({"error": "timeout"})
         # Saved only after a complete answer, so the history never has a question without a reply.
-        save_turn(question, "".join(parts).strip())
+        save_turn(self.user_id, question, "".join(parts).strip())
         self.write_line({"done": True})
+
+    # ---------- Sign-in ----------
+    def handle_auth(self, parsed):
+        """GET /auth/login and /auth/callback: the two steps of signing in with Google."""
+        try:
+            if parsed.path == "/auth/login":
+                return self.auth_login()
+            if parsed.path == "/auth/callback":
+                return self.auth_callback(parsed)
+            self.send_json(404, {"error": "not found"})
+        except SignInError as e:
+            self.redirect(f"/?auth_error={e}", [make_cookie(STATE_COOKIE, "", 0, "/auth/")])
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:  # database or unexpected error: back to the sign-in screen
+            print(f"[auth] {type(e).__name__}: {e}")
+            self.redirect("/?auth_error=failed", [make_cookie(STATE_COOKIE, "", 0, "/auth/")])
+
+    def auth_login(self):
+        """Sends the browser to Google's sign-in page, remembering a one-time state and nonce in a cookie."""
+        if not AUTH_ENABLED:
+            raise SignInError("not_configured")
+        state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+        self.redirect(google_sign_in_url(state, nonce), [make_cookie(STATE_COOKIE, f"{state}.{nonce}", 600, "/auth/")])
+
+    def auth_callback(self, parsed):
+        """Google sends the browser back here: check it, find or create the user, and start a session."""
+        if not AUTH_ENABLED:
+            raise SignInError("not_configured")
+        params = urllib.parse.parse_qs(parsed.query)
+        if "error" in params:  # e.g. the user closed Google's consent screen
+            raise SignInError("cancelled")
+        expected_state, _, nonce = self.cookies().get(STATE_COOKIE, "").partition(".")
+        state, code = params.get("state", [""])[0], params.get("code", [""])[0]
+        # The state must match the cookie set in auth_login: this blocks forged sign-in links (login CSRF)
+        if not (expected_state and code and hmac.compare_digest(state, expected_state)):
+            raise SignInError("failed")
+        google_sub, email, name = google_identity(code, nonce)
+        if not is_allowed(email):
+            raise SignInError("not_allowed")
+        user_id = save_user(google_sub, email, name)
+        if OWNER_EMAIL and email == OWNER_EMAIL:
+            claim_unowned_portfolio(user_id)
+        token = create_session(user_id)
+        self.redirect("/", [make_cookie(SESSION_COOKIE, token, SESSION_DAYS * 86400),
+                            make_cookie(STATE_COOKIE, "", 0, "/auth/")])
+
+    def auth_logout(self, parsed):
+        """POST /auth/logout: ends the session and removes the cookie."""
+        delete_session(self.cookies().get(SESSION_COOKIE))
+        self.send_json(200, {"ok": True}, cookies=[make_cookie(SESSION_COOKIE, "", 0)])
+
+    def current_user_id(self):
+        """The signed-in user's id (or the built-in user in local mode), or None."""
+        if not AUTH_ENABLED:
+            return local_mode_user_id()
+        return session_user_id(self.cookies().get(SESSION_COOKIE))
+
+    def cookies(self):
+        """The request's cookies as a dict (empty if the header is missing or malformed)."""
+        try:
+            jar = http.cookies.SimpleCookie(self.headers.get("Cookie", ""))
+        except http.cookies.CookieError:
+            return {}
+        return {key: morsel.value for key, morsel in jar.items()}
+
+    def same_origin(self):
+        """Whether a data-changing request was sent by the site's own pages.
+
+        Browsers add an Origin header to every POST / PUT / DELETE request, and another site
+        can't fake it, so comparing it with our own host blocks cross-site request forgery (CSRF).
+        Together with SameSite=Lax cookies, this means only our own pages can change data.
+        """
+        origin = self.headers.get("Origin") or self.headers.get("Referer")
+        return bool(origin) and urllib.parse.urlparse(origin).netloc == self.headers.get("Host")
+
+    def redirect(self, location, cookies=()):
+        """Sends the browser to another address, setting the given cookies."""
+        self.send_response(302)
+        self.send_header("Location", location)
+        for cookie in cookies:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     # ---------- Helpers ----------
     def read_json(self):
@@ -1009,10 +1361,12 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(json.dumps(body, ensure_ascii=False, default=json_default).encode("utf-8") + b"\n")
         self.wfile.flush()
 
-    def send_json(self, status, body):
-        """Sends a complete JSON response."""
+    def send_json(self, status, body, cookies=()):
+        """Sends a complete JSON response, setting the given cookies."""
         payload = json.dumps(body, ensure_ascii=False, default=json_default).encode("utf-8")
         self.send_response(status)
+        for cookie in cookies:
+            self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
@@ -1028,5 +1382,6 @@ if __name__ == "__main__":
         raise SystemExit(f"Could not open the database {describe_database()}: {e}\n"
                          "Check DATABASE_URL in your .env file (or remove it to use the local SQLite file).")
     print(f"Database: {describe_database()}")
+    print("Sign-in: Google" if AUTH_ENABLED else "Sign-in: off (local mode - one user, no sign-in)")
     print(f"Serving on http://localhost:{PORT}")
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

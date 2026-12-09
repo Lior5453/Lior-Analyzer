@@ -117,5 +117,16 @@
     "חיסכון": "ILS savings",
     "חסכון": "ILS savings"
   },
-  "cashDefaultName": "ILS cash"
+  "cashDefaultName": "ILS cash",
+  "signInTitle": "Sign in to your portfolio",
+  "signInText": "Each account has its own private portfolio and analyst chat. Nobody else can see them.",
+  "signInGoogle": "Sign in with Google",
+  "signInNote": "Only your name and email address are used, to identify your account.",
+  "signOut": "Sign out",
+  "authErrors": {
+    "failed": "Sign-in didn't work. Please try again.",
+    "cancelled": "Sign-in was cancelled.",
+    "not_allowed": "The site is invite-only for now, and this account isn't on the list.",
+    "not_configured": "Sign-in isn't set up on this server yet."
+  }
 }
