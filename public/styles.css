@@ -351,4 +351,3 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .policy h2 { font-size: 1.1rem; margin: 24px 0 6px; }
 .policy a { color: var(--accent); }
 .policy-date, .policy-nav { color: var(--text-muted); font-size: 0.9rem; }
-.policy hr { border: none; border-top: 1px solid var(--border, #444); margin: 40px 0; }

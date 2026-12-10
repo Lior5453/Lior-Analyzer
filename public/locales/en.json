@@ -145,6 +145,9 @@
   "analystPrivacy": "Your question and a summary of your portfolio are sent to Google Gemini to produce the answer. Don't type personal details such as ID or account numbers.",
   "privacyTitle": "Privacy & security: what is saved and who can see it",
   "privacyPolicyLink": "Full privacy policy",
+  "deleteAccount": "Delete my account",
+  "deleteAccountConfirm": "Delete your account? Your portfolio, chat and account details will be deleted permanently. This can't be undone.",
+  "deleteAccountFailed": "The account couldn't be deleted. Please try again.",
   "privacyItems": [
     "What is saved: your assets (names, quantities, prices) and your chat with the analyst. With Google sign-in, also your name and email address. No password is ever stored: Google handles the sign-in.",
     "Where: in the site's cloud database (PostgreSQL), reached only over encrypted connections. The site itself works only over HTTPS.",
@@ -153,6 +156,6 @@
     "Market prices: only asset symbols (such as AAPL) are sent to Yahoo Finance, never your quantities or identity.",
     "Cookies: one sign-in cookie, which page scripts can't read. No ads, no tracking, no analytics.",
     "Guests: a guest portfolio is linked to one browser and is deleted when you choose \"Exit and delete\", or within a day after the browser is closed. If you then sign in with Google to an account that is still empty, the guest portfolio moves to it.",
-    "Deleting your data: you can delete assets and clear the chat at any time. To delete your whole account, contact the site's owner."
+    "Deleting your data: you can delete assets and clear the chat at any time, and delete your whole account with the \"Delete my account\" button below (a guest's data is deleted with \"Exit and delete\")."
   ]
 }

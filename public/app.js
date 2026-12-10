@@ -3,7 +3,6 @@
 // Holdings and chat history are stored on the server (in the signed-in user's private portfolio)
 // and loaded through the /api endpoints. Until the user signs in, only the sign-in screen is shown.
 // All user-facing text comes from the translation files, through i18n.js (t(), typeLabel(), holdingName()).
-const LEGACY_STORAGE_KEY = "portfolio-holdings"; // used by older versions that saved holdings in the browser
 const CURRENCY_STORAGE_KEY = "portfolio-currency";
 const MAX_SLICES = 8; // beyond this, the smallest assets are grouped into "Other"
 const OTHER_SLICE = "__other__"; // key of the grouped "Other" slice
@@ -68,6 +67,7 @@ if (authError) history.replaceState(null, "", location.pathname);
 
 function showLogin() {
   $("#app").hidden = true;
+  $("#delete-account-row").hidden = true;
   $("#user-box").hidden = true;
   $("#login-screen").hidden = false;
   updateLoginError();
@@ -89,6 +89,7 @@ function showApp(me) {
   $("#app").hidden = false;
   $("#user-box").hidden = !(me.auth && me.user);
   $("#guest-banner").hidden = !isGuest;
+  $("#delete-account-row").hidden = !(me.auth && me.user && !isGuest);
   updateQuota(me.quota);
   if (me.user && !isGuest) $("#user-email").textContent = me.user.email;
   updateUserBox();
@@ -111,6 +112,17 @@ $("#logout-btn").addEventListener("click", async () => {
   location.replace("/");
 });
 
+// Deletes the signed-in account and all its data (after a confirmation), then returns to the sign-in screen
+$("#delete-account").addEventListener("click", async () => {
+  if (!confirm(t("deleteAccountConfirm"))) return;
+  try {
+    await api("DELETE", "/api/account");
+    location.replace("/");
+  } catch {
+    alert(t("deleteAccountFailed"));
+  }
+});
+
 $("#guest-btn").addEventListener("click", async () => {
   try { await api("POST", "/auth/guest"); location.replace("/"); }
   catch (err) {
@@ -120,24 +132,10 @@ $("#guest-btn").addEventListener("click", async () => {
   }
 });
 
-// Reads holdings saved in the browser by older versions (before the database), if any
-function readLegacyHoldings() {
-  try { return JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY)) || []; }
-  catch { return []; }
-}
-
 // Loads the signed-in user's portfolio from the server and draws the table and chart
 async function loadPortfolio() {
   try {
-    let portfolio = await api("GET", "/api/portfolio");
-    // One-time migration: move browser-saved holdings into the database
-    const legacy = readLegacyHoldings();
-    if (!portfolio.holdings.length && legacy.length) {
-      const result = await api("POST", "/api/holdings/import", { holdings: legacy.map(toApi) });
-      portfolio = result.portfolio;
-    }
-    if (legacy.length) { try { localStorage.removeItem(LEGACY_STORAGE_KEY); } catch {} }
-    state.holdings = portfolio.holdings.map(fromApi);
+    state.holdings = (await api("GET", "/api/portfolio")).holdings.map(fromApi);
   } catch {
     setQuoteStatus(t("loadFailed"), "error");
   }
@@ -733,7 +731,9 @@ function renderMarkdown(md) {
 let turnCount = 0;
 let contextTurns = 10;
 
-const questionLine = (question) => `${t("youAsked")} ${escapeHtml(question || t("generalAnalysis"))}`;
+// The question keeps its own direction (<bdi dir="auto">), so an English question on the Hebrew
+// page shows "Is it risky?" and not "?Is it risky"
+const questionLine = (question) => `${t("youAsked")} <bdi dir="auto">${escapeHtml(question || t("generalAnalysis"))}</bdi>`;
 
 // HTML of one question and its answer. Both are escaped: the answer goes through renderMarkdown.
 function exchangeHtml(question, answer) {
