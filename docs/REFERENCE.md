@@ -39,10 +39,17 @@ Details behind the [README](../README.md): the features in depth, the database s
 - A ₪ / $ switch shows every amount in shekels or dollars with the live USD/ILS rate; amounts are entered in the selected currency and stored in shekels.
 - Both choices are remembered in the browser.
 
+### ✨ Landing page and design
+- Visitors who aren't signed in see a landing page (`public/landing.js`) built from **sample data only** (no API calls): a dashboard preview that straightens as you scroll, a backtest chart that draws itself as you scroll through it (sticky section), an AI analyst demo that types its answer, and an architecture diagram with data flowing through it. The sign-in card is at the bottom, and the top bar has Google sign-in and guest buttons all the way down.
+- The look is a dark "neon glass" design: glass cards with a light that follows the cursor, gradient text, and self-hosted fonts (Heebo, Space Grotesk, JetBrains Mono in `public/fonts/`, because the Content-Security-Policy allows no outside fonts). The site has one, dark, theme.
+- Every animation is off when the system asks to **reduce motion**. In local development mode (no Google sign-in configured) the landing page is skipped and the dashboard opens directly.
+
+### 📋 Summary cards
+- Four cards at the top of the dashboard: the portfolio's total value (counting up), its **12-month return** next to the S&P 500's (from the same backtest as the Compare view, shared through one cache), the largest holding and the leading asset type, each with its share of the portfolio.
+
 ### 📱 Responsive layout
-- Wide screens (1280px and up): three columns - holdings, chart and the analyst.
-- Tablets: holdings and chart side by side, the analyst below.
-- Phones: one column, a compact table, and the page never scrolls sideways.
+- Wide screens (1180px and up): the summary cards across the top, holdings on one side, the chart and the analyst on the other.
+- Tablets and phones: one column (cards, holdings, chart, analyst), a compact table, and the page never scrolls sideways (checked by `tests/ui_test.py` at 390px and 820px).
 
 ---
 

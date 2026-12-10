@@ -3,98 +3,209 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Lior Analyzer: track an investment portfolio, backtest it against the S&amp;P 500 and ask a Google Gemini AI analyst about it.">
   <title>Lior Analyzer</title>
-  <link rel="stylesheet" href="styles.css?v=13">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="fonts/fonts.css?v=14">
+  <link rel="stylesheet" href="styles.css?v=14">
   <!-- Sets the page direction before first paint, so an English page doesn't flash right-to-left -->
-  <script src="preload.js?v=13"></script>
+  <script src="preload.js?v=14"></script>
 </head>
+<!-- body class: "is-landing" while the sign-in page is shown, "is-app" once the dashboard is shown (set by app.js) -->
 <body>
-  <!-- All visible text comes from public/locales/<lang>.json, filled in by i18n.js (data-i18n attributes) and app.js -->
-  <header class="page-header">
-    <div class="page-heading">
-      <h1 data-i18n="pageTitle"></h1>
-      <p class="subtitle" data-i18n="subtitle"></p>
-    </div>
+  <!-- All visible text comes from public/locales/<lang>.json, filled in by i18n.js (data-i18n attributes) and app.js / landing.js -->
 
-    <div class="header-controls">
+  <!-- Decorative background: glowing color blobs and (on the landing page) a moving grid floor -->
+  <div class="bgfx" aria-hidden="true"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="floor"></div></div>
+  <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+
+  <!-- Top bar: logo, section links (landing), user box (app), language / currency switchers -->
+  <header class="topbar" id="topbar">
+    <a class="brand" href="/" aria-label="Lior Analyzer">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l5-6 4 3 7-9"/></svg></span>
+      <span class="brand-name" lang="en">Lior Analyzer</span>
+    </a>
+    <nav class="landing-links only-landing" aria-label="Sections">
+      <a href="#lp-top" data-i18n="navDashboard"></a>
+      <a href="#lp-backtest" data-i18n="navBacktest"></a>
+      <a href="#lp-ai" data-i18n="navAnalyst"></a>
+      <a href="#lp-arch" data-i18n="navArch"></a>
+    </nav>
+    <span class="live-dot only-app"><i></i><span data-i18n="liveData"></span></span>
+    <div class="topbar-spacer"></div>
+
     <!-- The signed-in user (hidden in local mode, where there is no sign-in) -->
     <div class="user-box" id="user-box" hidden>
+      <span class="user-avatar" aria-hidden="true">●</span>
       <span class="user-email" id="user-email" dir="ltr"></span>
       <button type="button" class="btn-secondary" id="logout-btn" data-i18n="signOut"></button>
       <!-- Shown only to a signed-in Google user (a guest's "Exit and delete" already deletes everything) -->
       <button type="button" class="btn-secondary btn-danger" id="delete-account" data-i18n="deleteAccount" hidden></button>
     </div>
 
-    <!-- Language switcher (Hebrew / English) -->
-    <div class="toggle lang-switch" role="group" data-i18n-aria="language">
-      <button type="button" data-lang="he" lang="he" aria-pressed="true">
-        <svg class="flag" viewBox="0 0 22 16" aria-hidden="true">
-          <rect width="22" height="16" fill="#fff"/>
-          <rect y="1.6" width="22" height="2.4" fill="#0038b8"/>
-          <rect y="12" width="22" height="2.4" fill="#0038b8"/>
-          <g fill="none" stroke="#0038b8" stroke-width="0.85">
-            <polygon points="11,4.6 13.94,9.7 8.06,9.7"/>
-            <polygon points="11,11.4 13.94,6.3 8.06,6.3"/>
-          </g>
-        </svg>
-        <span class="lang-name"></span>
-      </button>
-      <button type="button" data-lang="en" lang="en" aria-pressed="false">
-        <svg class="flag" viewBox="0 0 22 16" aria-hidden="true">
-          <rect width="22" height="16" fill="#fff"/>
-          <g fill="#b22234">
-            <rect y="0" width="22" height="1.23"/>
-            <rect y="2.46" width="22" height="1.23"/>
-            <rect y="4.92" width="22" height="1.23"/>
-            <rect y="7.38" width="22" height="1.23"/>
-            <rect y="9.85" width="22" height="1.23"/>
-            <rect y="12.31" width="22" height="1.23"/>
-            <rect y="14.77" width="22" height="1.23"/>
-          </g>
-          <rect width="9.4" height="8.61" fill="#3c3b6e"/>
-          <g fill="#fff">
-            <circle cx="1.6" cy="1.5" r="0.5"/><circle cx="4.7" cy="1.5" r="0.5"/><circle cx="7.8" cy="1.5" r="0.5"/>
-            <circle cx="3.15" cy="3.3" r="0.5"/><circle cx="6.25" cy="3.3" r="0.5"/>
-            <circle cx="1.6" cy="5.1" r="0.5"/><circle cx="4.7" cy="5.1" r="0.5"/><circle cx="7.8" cy="5.1" r="0.5"/>
-            <circle cx="3.15" cy="6.9" r="0.5"/><circle cx="6.25" cy="6.9" r="0.5"/>
-          </g>
-        </svg>
-        <span class="lang-name"></span>
-      </button>
+    <div class="header-controls">
+      <!-- Language switcher (Hebrew / English) -->
+      <div class="toggle lang-switch" role="group" data-i18n-aria="language">
+        <button type="button" data-lang="he" lang="he" aria-pressed="true">
+          <svg class="flag" viewBox="0 0 22 16" aria-hidden="true">
+            <rect width="22" height="16" fill="#fff"/>
+            <rect y="1.6" width="22" height="2.4" fill="#0038b8"/>
+            <rect y="12" width="22" height="2.4" fill="#0038b8"/>
+            <g fill="none" stroke="#0038b8" stroke-width="0.85">
+              <polygon points="11,4.6 13.94,9.7 8.06,9.7"/>
+              <polygon points="11,11.4 13.94,6.3 8.06,6.3"/>
+            </g>
+          </svg>
+          <span class="lang-name"></span>
+        </button>
+        <button type="button" data-lang="en" lang="en" aria-pressed="false">
+          <svg class="flag" viewBox="0 0 22 16" aria-hidden="true">
+            <rect width="22" height="16" fill="#fff"/>
+            <g fill="#b22234">
+              <rect y="0" width="22" height="1.23"/>
+              <rect y="2.46" width="22" height="1.23"/>
+              <rect y="4.92" width="22" height="1.23"/>
+              <rect y="7.38" width="22" height="1.23"/>
+              <rect y="9.85" width="22" height="1.23"/>
+              <rect y="12.31" width="22" height="1.23"/>
+              <rect y="14.77" width="22" height="1.23"/>
+            </g>
+            <rect width="9.4" height="8.61" fill="#3c3b6e"/>
+            <g fill="#fff">
+              <circle cx="1.6" cy="1.5" r="0.5"/><circle cx="4.7" cy="1.5" r="0.5"/><circle cx="7.8" cy="1.5" r="0.5"/>
+              <circle cx="3.15" cy="3.3" r="0.5"/><circle cx="6.25" cy="3.3" r="0.5"/>
+              <circle cx="1.6" cy="5.1" r="0.5"/><circle cx="4.7" cy="5.1" r="0.5"/><circle cx="7.8" cy="5.1" r="0.5"/>
+              <circle cx="3.15" cy="6.9" r="0.5"/><circle cx="6.25" cy="6.9" r="0.5"/>
+            </g>
+          </svg>
+          <span class="lang-name"></span>
+        </button>
+      </div>
+      <!-- Display currency (shekel / dollar); prices are stored in shekels. Only in the app. -->
+      <div class="toggle currency-switch only-app" role="group" data-i18n-aria="currency">
+        <button type="button" data-currency="ILS" aria-pressed="true">
+          <span class="cur-sign" aria-hidden="true">₪</span><span data-i18n="currencyILS"></span>
+        </button>
+        <button type="button" data-currency="USD" aria-pressed="false">
+          <span class="cur-sign" aria-hidden="true">$</span><span data-i18n="currencyUSD"></span>
+        </button>
+      </div>
     </div>
 
-    <!-- Display currency (shekel / dollar); prices are stored in shekels -->
-    <div class="toggle currency-switch" role="group" data-i18n-aria="currency">
-      <button type="button" data-currency="ILS" aria-pressed="true">
-        <span class="cur-sign" aria-hidden="true">₪</span><span data-i18n="currencyILS"></span>
-      </button>
-      <button type="button" data-currency="USD" aria-pressed="false">
-        <span class="cur-sign" aria-hidden="true">$</span><span data-i18n="currencyUSD"></span>
-      </button>
-    </div>
+    <!-- Landing page: sign-in buttons (the guest one only when the server allows guests) -->
+    <div class="topbar-cta only-landing">
+      <button type="button" class="btn-ghost" data-guest hidden data-i18n="navGuest"></button>
+      <a class="btn-google" href="/auth/login"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#g-logo"/></svg><span data-i18n="navSignIn"></span></a>
     </div>
   </header>
 
-  <!-- Sign-in screen: shown instead of the app until the user signs in with Google -->
-  <section class="card login-card" id="login-screen" aria-labelledby="login-title" hidden>
-    <h2 id="login-title" data-i18n="signInTitle"></h2>
-    <p data-i18n="signInText"></p>
-    <p class="login-error" id="login-error" role="alert" hidden></p>
-    <a class="btn-primary google-btn" href="/auth/login">
-      <svg viewBox="0 0 48 48" aria-hidden="true">
-        <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
-        <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
-        <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
-        <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
-      </svg>
-      <span data-i18n="signInGoogle"></span>
-    </a>
-    <p class="login-note" data-i18n="signInNote"></p>
-    <!-- Guest entry: shown only when the server allows guests (the site is open to everyone) -->
-    <div class="guest-entry" id="guest-entry" hidden>
-      <button type="button" class="btn-secondary" id="guest-btn" data-i18n="guestContinue"></button>
-      <p class="login-note" data-i18n="guestNote"></p>
+  <!-- ==================================================================
+       Landing page (shown until the user signs in): what the app does, then the sign-in card.
+       The dashboard preview, the backtest chart and the analyst chat here use SAMPLE data
+       (drawn by landing.js), never a real user's portfolio.
+       ================================================================== -->
+  <section class="landing" id="login-screen" aria-labelledby="lp-title" hidden>
+    <!-- Hero -->
+    <div class="hero" id="lp-top">
+      <span class="pill"><i></i><span data-i18n="lpPill"></span></span>
+      <h1 id="lp-title" class="hero-title">
+        <span class="line"><span data-i18n="lpTitle1"></span></span>
+        <span class="line"><span class="grad" data-i18n="lpTitle2"></span></span>
+      </h1>
+      <p class="lead"><span data-i18n="lpLead"></span> <span class="typed" id="lp-typed" aria-hidden="true"></span></p>
+      <div class="cta">
+        <a class="btn-google big" href="/auth/login"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#g-logo"/></svg><span data-i18n="lpCtaGoogle"></span></a>
+        <button type="button" class="btn-primary big" data-guest hidden data-i18n="lpCtaGuest"></button>
+        <a class="btn-ghost big" href="https://github.com/Lior5453/Lior-Analyzer" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5C5.7.5.5 5.7.5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 23.5 12C23.5 5.7 18.3.5 12 .5z"/></svg>
+          <span data-i18n="lpCtaCode"></span>
+        </a>
+      </div>
+      <ul class="stack" id="lp-stack"></ul>
+
+      <!-- Dashboard preview: tilted in 3D, straightens as the page scrolls (landing.js) -->
+      <div class="stage" aria-hidden="true">
+        <div class="tilt" id="lp-tilt">
+          <span class="sample-badge" data-i18n="lpSample"></span>
+          <div id="lp-preview"></div>
+        </div>
+      </div>
     </div>
+
+    <!-- Live-looking ticker (sample numbers) -->
+    <div class="marquee" aria-hidden="true"><div id="lp-marquee"></div></div>
+
+    <div class="wrap">
+      <div class="stats" id="lp-stats"></div>
+    </div>
+
+    <!-- Backtest: the chart draws itself as the section scrolls past (sticky) -->
+    <section class="scrolly" id="lp-backtest" aria-labelledby="lp-bt-title">
+      <div class="sticky wrap">
+        <div>
+          <div class="eyebrow"><span class="mono">01</span><span data-i18n="lpBtEyebrow"></span></div>
+          <h2 class="title" id="lp-bt-title"><span data-i18n="lpBtTitle1"></span> <span class="grad" data-i18n="lpBtTitle2"></span></h2>
+          <p class="desc" data-i18n="lpBtDesc"></p>
+          <ol class="steps" id="lp-steps"></ol>
+        </div>
+        <div class="card bigchart">
+          <div class="readout" id="lp-readout"></div>
+          <svg id="lp-bt" class="line-chart" role="img" aria-hidden="true"></svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- The AI analyst: a sample answer streams in when the section comes into view -->
+    <section class="wrap ai-sec" id="lp-ai" aria-labelledby="lp-ai-title">
+      <div data-reveal>
+        <div class="eyebrow"><span class="mono">02</span><span data-i18n="lpAiEyebrow"></span></div>
+        <h2 class="title" id="lp-ai-title"><span data-i18n="lpAiTitle1"></span> <span class="grad" data-i18n="lpAiTitle2"></span></h2>
+        <p class="desc" data-i18n="lpAiDesc"></p>
+        <div class="features" id="lp-features"></div>
+      </div>
+      <div class="chat-demo-wrap" data-reveal>
+        <div class="orb-big" aria-hidden="true"></div>
+        <div class="card chat-demo" aria-hidden="true">
+          <div class="chat-demo-head"><h3 data-i18n="analyst"></h3><span class="model-badge" data-i18n="analystBadge"></span></div>
+          <div class="bubble-me" id="lp-q"></div>
+          <div class="bubble-ai"><div class="thinking" id="lp-think"><i></i><i></i><i></i></div><div id="lp-answer"></div></div>
+          <div class="chat-meta" id="lp-meta"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture: animated data flow between the parts of the system -->
+    <section class="wrap arch" id="lp-arch" aria-labelledby="lp-arch-title" data-reveal>
+      <div class="eyebrow center"><span class="mono">03</span><span data-i18n="lpArchEyebrow"></span></div>
+      <h2 class="title" id="lp-arch-title"><span data-i18n="lpArchTitle1"></span> <span class="grad" data-i18n="lpArchTitle2"></span></h2>
+      <p class="desc center" data-i18n="lpArchDesc"></p>
+      <svg class="arch-svg" id="lp-arch-svg" viewBox="0 0 1180 420" role="img" aria-label="Browser → Python server → Neon PostgreSQL, Google Gemini, Yahoo Finance, Google OAuth; GitHub → Render"></svg>
+    </section>
+
+    <!-- Sign-in -->
+    <section class="wrap login-sec" id="lp-login" aria-labelledby="login-title" data-reveal>
+      <div class="login-copy">
+        <div class="eyebrow"><span class="mono">04</span><span data-i18n="lpLoginEyebrow"></span></div>
+        <h2 class="title"><span data-i18n="lpLoginTitle1"></span> <span class="grad" data-i18n="lpLoginTitle2"></span></h2>
+        <p class="desc" data-i18n="lpLoginText"></p>
+        <ul class="perks" data-i18n-list="lpPerks"></ul>
+      </div>
+      <div class="login-card">
+        <div class="login-glow" aria-hidden="true"></div>
+        <h3 id="login-title" data-i18n="signInTitle"></h3>
+        <p class="login-sub" data-i18n="signInText"></p>
+        <p class="login-error" id="login-error" role="alert" hidden></p>
+        <a class="btn-google wide google-btn" href="/auth/login"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#g-logo"/></svg><span data-i18n="signInGoogle"></span></a>
+        <p class="login-note" data-i18n="signInNote"></p>
+        <!-- Guest entry: shown only when the server allows guests (the site is open to everyone) -->
+        <div class="guest-entry" id="guest-entry" hidden>
+          <div class="or"><span data-i18n="lpOr"></span></div>
+          <button type="button" class="btn-ghost wide" id="guest-btn" data-i18n="guestContinue"></button>
+          <p class="login-note" data-i18n="guestNote"></p>
+        </div>
+      </div>
+    </section>
   </section>
 
   <!-- Shown while using the site as a guest: the data is temporary -->
@@ -103,28 +214,46 @@
     <a href="/auth/login" data-i18n="guestBannerSignIn"></a>
   </div>
 
+  <!-- ==================================================================
+       The dashboard (signed-in users, guests and local mode)
+       ================================================================== -->
   <main class="layout" id="app" hidden>
+    <div class="app-head">
+      <h1 data-i18n="pageTitle"></h1>
+      <p class="subtitle" data-i18n="subtitle"></p>
+    </div>
+
+    <!-- Summary cards, filled in by app.js (renderKpis) -->
+    <section class="kpis" aria-label="Summary">
+      <div class="card kpi"><div class="kpi-label" data-i18n="kpiValue"></div><div class="kpi-value num" id="kpi-value">—</div><div class="kpi-sub" id="kpi-value-sub"></div></div>
+      <div class="card kpi"><div class="kpi-label" data-i18n="kpiReturn"></div><div class="kpi-value num" id="kpi-return">—</div><div class="kpi-sub" id="kpi-return-sub"></div></div>
+      <div class="card kpi"><div class="kpi-label" data-i18n="kpiTop"></div><div class="kpi-value" id="kpi-top">—</div><div class="kpi-sub" id="kpi-top-sub"></div></div>
+      <div class="card kpi"><div class="kpi-label" data-i18n="kpiTypes"></div><div class="kpi-value" id="kpi-type">—</div><div class="kpi-sub" id="kpi-type-sub"></div></div>
+    </section>
+
     <!-- Part 1: portfolio holdings entry -->
     <section class="card holdings-card" aria-labelledby="form-title">
       <h2 id="form-title" data-i18n="addAsset"></h2>
       <form id="holding-form" autocomplete="off">
-        <div class="field">
-          <label for="name" id="name-label"></label>
-          <input id="name" name="name" required dir="ltr">
-          <p class="quote-status" id="quote-status" aria-live="polite"></p>
-        </div>
-        <div class="field">
-          <label for="type" data-i18n="assetType"></label>
-          <!-- Option values are the stored asset type codes; their labels come from i18n.js -->
-          <select id="type" name="type">
-            <option value="stocks"></option>
-            <option value="bonds"></option>
-            <option value="etf"></option>
-            <option value="mutual_fund"></option>
-            <option value="crypto"></option>
-            <option value="cash"></option>
-            <option value="other"></option>
-          </select>
+        <div class="form-grid">
+          <div class="field">
+            <label for="name" id="name-label"></label>
+            <input id="name" name="name" required dir="ltr">
+            <p class="quote-status" id="quote-status" aria-live="polite"></p>
+          </div>
+          <div class="field">
+            <label for="type" data-i18n="assetType"></label>
+            <!-- Option values are the stored asset type codes; their labels come from i18n.js -->
+            <select id="type" name="type">
+              <option value="stocks"></option>
+              <option value="bonds"></option>
+              <option value="etf"></option>
+              <option value="mutual_fund"></option>
+              <option value="crypto"></option>
+              <option value="cash"></option>
+              <option value="other"></option>
+            </select>
+          </div>
         </div>
         <!-- Cash: a single amount instead of quantity × price -->
         <div class="field" id="amount-field" hidden>
@@ -188,7 +317,6 @@
           <button type="button" data-view="compare" aria-pressed="false" data-i18n="compare"></button>
         </div>
       </div>
-
       <!-- Performance comparison: portfolio vs. 100% SPY / 100% QQQM -->
       <div class="compare" id="compare" hidden>
         <div class="toggle range-toggle" role="group" data-i18n-aria="timeRange">
@@ -205,55 +333,60 @@
         <ul class="legend" id="compare-legend"></ul>
         <p class="compare-note" id="compare-note"></p>
       </div>
-
-      <div class="chart-area">
-        <svg id="donut" viewBox="0 0 240 240" role="img" data-i18n-aria="donutAria"></svg>
-        <div class="donut-center" aria-hidden="true">
-          <div class="center-value" id="center-value">₪0</div>
-          <div class="center-label" id="center-label" data-i18n="portfolioValue"></div>
+      <div class="chart-body">
+        <div class="chart-area">
+          <svg id="donut" viewBox="0 0 240 240" role="img" data-i18n-aria="donutAria"></svg>
+          <div class="donut-center" aria-hidden="true">
+            <div class="center-value" id="center-value">₪0</div>
+            <div class="center-label" id="center-label" data-i18n="portfolioValue"></div>
+          </div>
+          <div class="tooltip" id="tooltip" hidden></div>
         </div>
-        <div class="tooltip" id="tooltip" hidden></div>
+        <ul class="legend allocation-legend" id="legend"></ul>
       </div>
-      <ul class="legend allocation-legend" id="legend"></ul>
     </section>
 
     <!-- Part 3: analyst (Google Gemini) -->
     <section class="card analyst analyst-card" aria-labelledby="analyst-title">
-      <h2 id="analyst-title" data-i18n="analyst"></h2>
-      <p class="analyst-intro" data-i18n="analystIntro"></p>
-
-      <div class="chips" id="chips">
-        <button type="button" class="chip" data-i18n="chip1"></button>
-        <button type="button" class="chip" data-i18n="chip2"></button>
-        <button type="button" class="chip" data-i18n="chip3"></button>
+      <div class="analyst-head">
+        <span class="orb" aria-hidden="true"></span>
+        <div>
+          <h2 id="analyst-title" data-i18n="analyst"></h2>
+          <p class="analyst-intro" data-i18n="analystIntro"></p>
+        </div>
+        <span class="model-badge" data-i18n="analystBadge"></span>
       </div>
-
-      <form id="analyst-form">
-        <label for="question" class="sr-only" data-i18n="yourQuestion"></label>
-        <textarea id="question" rows="3" data-i18n-placeholder="questionPlaceholder"></textarea>
-        <button type="submit" class="btn-primary" id="ask-btn" data-i18n="ask"></button>
-      </form>
-      <!-- Questions left today (hidden for users with no personal limit) -->
-      <p class="quota-note" id="quota-note" hidden></p>
-
       <!-- Conversation memory: last exchanges saved in the server database -->
       <div class="history-head" id="history-head" hidden>
         <span id="history-count"></span>
         <button type="button" class="icon-btn delete" id="clear-history" data-i18n="clearChat"></button>
       </div>
       <div class="thread" id="thread" aria-live="polite"></div>
+      <div class="chips" id="chips">
+        <button type="button" class="chip" data-i18n="chip1"></button>
+        <button type="button" class="chip" data-i18n="chip2"></button>
+        <button type="button" class="chip" data-i18n="chip3"></button>
+      </div>
+      <form id="analyst-form">
+        <label for="question" class="sr-only" data-i18n="yourQuestion"></label>
+        <textarea id="question" rows="2" data-i18n-placeholder="questionPlaceholder"></textarea>
+        <button type="submit" class="btn-primary" id="ask-btn" data-i18n="ask"></button>
+      </form>
+      <!-- Questions left today (hidden for users with no personal limit) -->
+      <p class="quota-note" id="quota-note" hidden></p>
       <p class="disclaimer" data-i18n="disclaimer"></p>
       <p class="disclaimer" data-i18n="analystPrivacy"></p>
     </section>
   </main>
 
-  <!-- Privacy & security: shown on every screen, including the sign-in screen -->
+  <!-- Privacy & security: shown on every screen, including the landing page -->
   <footer class="page-footer">
     <details class="privacy" id="privacy">
       <summary data-i18n="privacyTitle"></summary>
       <ul data-i18n-list="privacyItems"></ul>
       <p><a href="/privacy" data-i18n="privacyPolicyLink"></a></p>
     </details>
+    <p class="footer-line"><span data-i18n="lpFooter"></span> · <span lang="en">Python · PostgreSQL · Gemini · Render</span></p>
   </footer>
 
   <!-- Delete account: a second confirmation, where the user must type DELETE -->
@@ -271,7 +404,18 @@
     </form>
   </dialog>
 
-  <script src="i18n.js?v=13"></script>
-  <script src="app.js?v=13"></script>
+  <!-- The Google "G" logo, defined once and reused by every sign-in button (<use href="#g-logo">) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="g-logo" viewBox="0 0 48 48">
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+    </symbol>
+  </svg>
+
+  <script src="i18n.js?v=14"></script>
+  <script src="app.js?v=14"></script>
+  <script src="landing.js?v=14"></script>
 </body>
 </html>
