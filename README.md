@@ -2,9 +2,10 @@
 
 # 📊 Lior Analyzer
 
-**Track an investment portfolio, compare it with the market, and ask an AI analyst about it.**
+**A full-stack investment portfolio tracker with an AI analyst.**
+Live market prices, a backtest against the S&P 500 and Nasdaq-100, and Google Gemini answers grounded in your real numbers.
 
-### 🌐 [Open the live site → lior-analyzer.onrender.com](https://lior-analyzer.onrender.com)
+### 🌐 [Live site: lior-analyzer.onrender.com](https://lior-analyzer.onrender.com) · ▶ [1-minute demo video](docs/demo.mp4)
 
 Sign in with Google, or click **"Continue as a guest"** to try it without an account.
 
@@ -15,29 +16,32 @@ Sign in with Google, or click **"Continue as a guest"** to try it without an acc
 ![Render](https://img.shields.io/badge/Hosted%20on-Render-46E3B7?logo=render&logoColor=black)
 ![Google OAuth](https://img.shields.io/badge/Sign--in-Google%20OAuth-4285F4?logo=google&logoColor=white)
 
+<img src="docs/dashboard-final.png" width="760" alt="The dashboard of a signed-in user: summary cards, the allocation chart, an AI analyst answer, the holdings table and the add-asset form">
+
 </div>
 
-![Lior Analyzer - the dashboard of a signed-in user: the info row, the allocation chart, an AI analyst answer, the holdings and the add-asset form](docs/dashboard-final.png)
+## At a glance
 
-<p align="center"><b>▶ <a href="docs/demo.mp4">Watch the 1-minute demo video</a></b> (the landing page's scroll animations, signing in, the dashboard, the AI analyst and the settings menu)</p>
+| | |
+|---|---|
+| **What** | A web app for a personal investment portfolio: holdings with live prices, allocation charts, a backtest against the market, and an AI analyst |
+| **Scope** | Designed, built, tested and deployed end to end: back end, database, auth, AI integration, front end and hosting |
+| **Back end** | Python 3 standard library (`http.server`), hand-written REST API, sessions and Google OpenID Connect; PostgreSQL (Neon) in production, SQLite locally |
+| **Front end** | Vanilla JavaScript, HTML and CSS, no framework or build step; hand-drawn SVG charts; Hebrew (RTL) and English (LTR) |
+| **AI** | Google Gemini with streamed answers, conversation memory and automatic fallback between two models |
+| **Quality** | 40+ end-to-end security checks and 90+ real-browser UI checks (Playwright), strict Content-Security-Policy, deploy on every merge |
 
-> **Note:** the site runs on Render's free plan, so after 15 minutes without visitors it goes to sleep. The first visit after that takes about a minute to load; after that it is fast.
-
----
+> The site runs on Render's free plan: after 15 idle minutes it sleeps, so the first visit can take about a minute to load.
 
 ## What it does
 
-Lior Analyzer is a full-stack web app for a personal investment portfolio. You enter what you hold, it pulls live market prices, shows how the portfolio is allocated, backtests it against the market, and lets you ask an AI analyst for an opinion grounded in your actual numbers.
-
-- 📈 **Live prices** for any Yahoo Finance symbol (US and Tel Aviv stocks, ETFs, funds, crypto), converted to ₪ or $, with the asset type detected automatically.
-- 🍩 **Allocation chart** by asset or by asset type, next to an editable holdings table.
+- 📈 **Live prices** for any Yahoo Finance symbol (US and Tel Aviv stocks, ETFs, funds, crypto), in ₪ or $, with the asset type detected automatically.
 - 📊 **Backtest vs. the market:** would today's portfolio have beaten 100% SPY or 100% QQQM over 1 month to 5 years? Uses dividend-adjusted prices and historical exchange rates.
 - 🤖 **AI analyst (Google Gemini):** answers stream in word by word, in the language of the question, and remember the last 10 exchanges.
-- 🔐 **Google sign-in** with a private portfolio per user, a **guest mode** for trying it without an account, and **account deletion** in two clicks.
-- 📋 **A clear dashboard:** an info row (total value, 12-month return vs. the S&P 500, the largest holding, the leading asset type), then four blocks: the allocation chart and the AI analyst on top, the holdings table and the add-asset form below. Every card lights up under the mouse.
-- ⚙️ **Settings in one place:** a gear in the top bar opens the language, the currency and account deletion; the email and a "Sign out" button sit right next to it.
-- ✨ **An animated landing page** for visitors: the dashboard preview straightens as you scroll, a backtest chart draws itself while you scroll through it, the AI analyst types a sample answer, and an architecture diagram shows data flowing. It uses sample data only, and respects the "reduce motion" setting.
-- 🌐 **Hebrew and English** (RTL and LTR), a dark "neon glass" design, and a responsive layout for phone, tablet and desktop.
+- 📋 **Dashboard:** summary cards (value, 12-month return vs. the S&P 500, largest holding, leading asset type), an allocation chart by asset or type, and an editable holdings table.
+- 🔐 **Accounts:** Google sign-in with a private portfolio per user, a guest mode without an account, and account deletion from the ⚙ settings menu.
+- ✨ **Landing page** for visitors, with scroll-driven animations built from sample data (and turned off when the system asks to reduce motion).
+- 🌐 **Hebrew and English**, a dark "neon glass" design, and a responsive layout for phone, tablet and desktop.
 
 ## Architecture
 
@@ -75,6 +79,7 @@ flowchart LR
 - **Streaming AI answers.** The server streams Gemini's answer to the browser as NDJSON while it is generated. It fetches the first piece before replying, so if the main model is overloaded, out of quota or slow (25 s), it falls back to the second model without the user noticing.
 - **Built around free-tier limits.** Gemini Flash allows 20 requests a day and Flash-Lite 500, so visitors get Flash first and the owner gets Flash-Lite. A model that ran out of its daily quota is skipped until midnight Pacific time. Daily limits per user (100), per guest (50) and for the whole site (480) are counted atomically in the database, and a question that got no answer is refunded.
 - **One codebase, two databases.** PostgreSQL (Neon) in production and SQLite for local development, behind a small adapter, with numbered schema migrations applied once on startup. The connection pool closes idle connections so Neon can sleep and save free compute hours.
+- **Tested like a product.** `tests/smoke_test.py` attacks the API (cross-user access, CSRF, forged sign-in links, input validation), and `tests/ui_test.py` drives a real Chromium through every button on desktop, tablet and phone, with Google, Yahoo Finance and Gemini faked so it runs offline.
 - **Safe to deploy.** The server refuses to start publicly without sign-in, a database and an HTTPS address, so the live site can never run without accounts or with data that would be lost on restart. Every merge into `main` deploys automatically to Render.
 
 ## Security
@@ -145,13 +150,13 @@ Lior-Analyzer/
 │   ├── smoke_test.py    # End-to-end security and flow checks (no browser)
 │   ├── ui_test.py       # Clicks through the whole site in a real browser (Playwright)
 │   └── capture_media.py # Makes the README's screenshots and demo video
-├── docs/                # SETUP.md (run and deploy), REFERENCE.md (features, schema, API), dashboard screenshots (dashboard-final.png, dashboard-final-settings-open.png), demo.mp4
+├── docs/                # SETUP.md (run, deploy), REFERENCE.md (features, schema, API), screenshots, demo.mp4
 ├── render.yaml          # Render Blueprint: how the live site is built and run
 ├── requirements.txt     # Python dependencies (Gemini SDK, PostgreSQL driver)
 └── .env.example         # Settings template (copy to .env, which is git-ignored)
 ```
 
-All code and comments are in English; Hebrew appears only in `he.json`. Every Python function has a docstring, and every main JavaScript function has a comment.
+All code and comments are in English; Hebrew appears only in the translation files (and as test data). Every Python function has a docstring, and every main JavaScript function has a comment.
 
 ## Documentation
 
