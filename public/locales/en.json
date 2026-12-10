@@ -102,7 +102,10 @@
     "bad_api_key": "The API key is invalid. Check the .env file.",
     "rate_limited": "Too many requests right now. Please try again in a minute.",
     "timeout": "The AI service is busy and didn't respond in time. Please try again in a few minutes.",
-    "refused": "The analyst can't answer this question. Try rephrasing it."
+    "refused": "The analyst can't answer this question. Try rephrasing it.",
+    "quota_user": "You've used all of today's analyst questions. You'll get new ones tomorrow.",
+    "quota_guests": "Guests have used up today's analyst questions. Sign in with Google to keep asking.",
+    "quota_site": "The analyst has reached today's limit for the whole site. Please try again tomorrow."
   },
   "inILS": "in ILS",
   "inUSD": "in USD",
@@ -138,6 +141,7 @@
   "guestExitConfirm": "Exit guest mode? Your guest portfolio and chat will be deleted.",
   "guestBanner": "Guest mode: your portfolio is temporary. It is deleted when you choose \"Exit and delete\", or within a day after you close the browser.",
   "guestBannerSignIn": "Sign in with Google to keep it",
+  "quotaLeft": "{0} of {1} analyst questions left today",
   "analystPrivacy": "Your question and a summary of your portfolio are sent to Google Gemini to produce the answer. Don't type personal details such as ID or account numbers.",
   "privacyTitle": "Privacy & security: what is saved and who can see it",
   "privacyItems": [

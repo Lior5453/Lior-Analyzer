@@ -15,7 +15,7 @@ Serves the site's static files (public/) and adds API endpoints:
   PUT    /api/holdings/<id>        update a holding
   DELETE /api/holdings/<id>        delete a holding
   POST   /api/holdings/import      one-time import of holdings saved by older versions (browser storage)
-  POST   /api/analyze              ask the analyst a question; the answer is streamed back as NDJSON
+  POST   /api/analyze              ask the analyst a question (daily limits apply); the answer is streamed back as NDJSON
   GET    /api/history?limit=N      recent chat messages (for display after a page refresh)
   DELETE /api/history              clear the chat history
 
@@ -336,6 +336,28 @@ MIGRATIONS = [
     (3, {
         "sqlite": "ALTER TABLE users ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0;",
         "postgres": "ALTER TABLE users ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0;",
+    }),
+    # Analyst questions per user per day (UTC), for the daily limits. No foreign key on purpose:
+    # a deleted guest's questions still count toward the day's guest and site totals.
+    (4, {
+        "sqlite": """
+            CREATE TABLE analyst_usage (
+                day      TEXT NOT NULL,     -- YYYY-MM-DD (UTC)
+                user_id  INTEGER NOT NULL,
+                is_guest INTEGER NOT NULL DEFAULT 0,
+                count    INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (day, user_id)
+            );
+        """,
+        "postgres": """
+            CREATE TABLE analyst_usage (
+                day      TEXT NOT NULL,     -- YYYY-MM-DD (UTC)
+                user_id  BIGINT NOT NULL,
+                is_guest INTEGER NOT NULL DEFAULT 0,
+                count    INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (day, user_id)
+            );
+        """,
     }),
 ]
 
@@ -771,6 +793,101 @@ def clear_chat_history(user_id):
         conn.execute("DELETE FROM chat_messages WHERE portfolio_id = ?", (portfolio_id_for(conn, user_id),))
 
 
+# ---------- Analyst daily limits ----------
+# The analyst runs on the site owner's Gemini key, whose free quota is shared by every user.
+# The limits keep any one user (or many guests) from using it all up. They reset at midnight UTC.
+def env_int(name, default):
+    """A whole-number setting from the environment (the default if missing or invalid)."""
+    try:
+        return max(0, int(os.environ.get(name, default)))
+    except ValueError:
+        return default
+
+
+# The site is mostly visited by guests looking at the project, so guests get a generous share.
+# The limits are high enough that a normal visitor never meets them; they only stop one visitor
+# from using up the whole day's quota.
+ANALYST_DAILY_LIMIT = env_int("ANALYST_DAILY_LIMIT", 100)   # questions per signed-in user per day
+GUEST_DAILY_LIMIT = env_int("GUEST_DAILY_LIMIT", 50)        # questions per guest per day
+# The whole site, per day (the owner isn't counted against it). Keep it below the light model's
+# daily quota (500 on the free tier) plus Flash's (20), leaving some room for the owner.
+ANALYST_DAILY_TOTAL = env_int("ANALYST_DAILY_TOTAL", 480)
+# All guests together, per day. By default the same as the site total: no separate cap for guests.
+GUESTS_DAILY_TOTAL = env_int("GUESTS_DAILY_TOTAL", ANALYST_DAILY_TOTAL)
+
+
+class QuotaExceeded(Exception):
+    """A daily limit was reached; the message is the error code shown to the user."""
+
+
+try:
+    from zoneinfo import ZoneInfo
+    QUOTA_TZ = ZoneInfo("America/Los_Angeles")
+except Exception:  # no time zone data on this machine: Pacific standard time is close enough
+    QUOTA_TZ = datetime.timezone(datetime.timedelta(hours=-8))
+
+
+def today():
+    """The quota day, in Pacific time: Gemini's daily quota resets at midnight Pacific
+    (10:00 or 11:00 in Israel), so the site's daily limits reset together with it."""
+    return datetime.datetime.now(QUOTA_TZ).strftime("%Y-%m-%d")
+
+
+def user_limit(user):
+    """The user's daily question limit, or None for no personal limit (the owner and local mode)."""
+    if not AUTH_ENABLED or (OWNER_EMAIL and user.get("email") == OWNER_EMAIL):
+        return None
+    return GUEST_DAILY_LIMIT if user.get("is_guest") else ANALYST_DAILY_LIMIT
+
+
+def reserve_question(user):
+    """Counts one question for the user, or raises QuotaExceeded if a daily limit is reached.
+
+    The count is added first and the limits checked after it, in one transaction: if a limit is
+    exceeded the transaction rolls back, so a refused question isn't counted.
+    """
+    day = today()
+    with get_connection() as conn:
+        mine = conn.execute(
+            "INSERT INTO analyst_usage (day, user_id, is_guest, count) VALUES (?, ?, ?, 1) "
+            "ON CONFLICT (day, user_id) DO UPDATE SET count = analyst_usage.count + 1 RETURNING count",
+            (day, user["id"], 1 if user.get("is_guest") else 0),
+        ).fetchone()["count"]
+        limit = user_limit(user)
+        if limit is not None and mine > limit:
+            raise QuotaExceeded("quota_user")
+        if user.get("is_guest"):
+            guests = conn.execute("SELECT COALESCE(SUM(count), 0) AS n FROM analyst_usage WHERE day = ? AND is_guest = 1",
+                                  (day,)).fetchone()["n"]
+            if guests > GUESTS_DAILY_TOTAL:
+                raise QuotaExceeded("quota_guests")
+        total = conn.execute("SELECT COALESCE(SUM(count), 0) AS n FROM analyst_usage WHERE day = ?", (day,)).fetchone()["n"]
+        if limit is not None and total > ANALYST_DAILY_TOTAL:  # the owner can always ask
+            raise QuotaExceeded("quota_site")
+        # Old days aren't needed any more
+        conn.execute("DELETE FROM analyst_usage WHERE day < ?", ((datetime.datetime.now(QUOTA_TZ)
+                                                                  - datetime.timedelta(days=7)).strftime("%Y-%m-%d"),))
+
+
+def refund_question(user_id):
+    """Gives back a question that got no answer (the AI service failed)."""
+    with get_connection() as conn:
+        conn.execute("UPDATE analyst_usage SET count = count - 1 WHERE day = ? AND user_id = ? AND count > 0",
+                     (today(), user_id))
+
+
+def quota_status(user):
+    """The user's limit and how many questions they have left today ({"limit": None} = no personal limit)."""
+    limit = user_limit(user)
+    if limit is None:
+        return {"limit": None, "remaining": None}
+    with get_connection() as conn:
+        row = conn.execute("SELECT count FROM analyst_usage WHERE day = ? AND user_id = ?",
+                           (today(), user["id"])).fetchone()
+    used = row["count"] if row else 0
+    return {"limit": limit, "remaining": max(0, limit - used)}
+
+
 # ======================================================================
 # Display currency
 # ======================================================================
@@ -797,14 +914,38 @@ def ils_per_unit(currency):
 # ======================================================================
 # Analyst (Google Gemini)
 # ======================================================================
-# The model can be changed via GEMINI_MODEL in the .env file.
-# If the primary model is overloaded or times out, we automatically fall back to the backup model.
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
-FALLBACK_MODEL = "gemini-3.5-flash-lite"
+# Two models, because their free quotas are very different (per Google Cloud project, Dec 2026):
+#   MODEL (Flash):            5 requests a minute, 20 a day   - the better answers, used first by visitors
+#   LIGHT_MODEL (Flash-Lite): 15 requests a minute, 500 a day - takes over when Flash's quota runs out
+# Each one is the other's backup: if the first is overloaded, out of quota or times out, the other answers.
+# The site owner gets Flash-Lite first, so Flash's few daily requests go to visitors.
+# Both can be changed in the .env file / Render's environment settings.
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
+LIGHT_MODEL = os.environ.get("GEMINI_LIGHT_MODEL", "gemini-3.5-flash-lite")
+FALLBACK_MODEL = LIGHT_MODEL
 THINKING_LEVEL = os.environ.get("GEMINI_THINKING_LEVEL", "low")
 # Max wait for Gemini to respond (or between two streamed pieces) before falling back to the backup model
 REQUEST_TIMEOUT_MS = 25_000
 RETRYABLE_CODES = {429, 500, 503, 504}
+# On the free tier the main model allows only a few requests per minute. After it answers 429
+# (quota reached), questions go straight to the backup model for a minute, without waiting
+# for another refusal first.
+# After a model answers 429 (quota reached), questions skip it: until midnight Pacific time when
+# its daily quota ran out (Gemini resets daily quotas then), or for a minute when it was the
+# per-minute quota. So once Flash's 20 a day are used, visitors go straight to Flash-Lite.
+RATE_LIMIT_COOLDOWN = 60
+_model_blocked_until = {}  # model -> time.time() until which it is skipped
+
+
+def block_model(model, error):
+    if "perday" in str(error).lower():  # e.g. quotaId GenerateRequestsPerDayPerProjectPerModel-FreeTier
+        now = datetime.datetime.now(QUOTA_TZ)
+        midnight = (now + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        until = midnight.timestamp()
+    else:
+        until = time.time() + RATE_LIMIT_COOLDOWN
+    _model_blocked_until[model] = until
+    print(f"[analyst] {model} quota reached, skipped for {round((until - time.time()) / 60)} min")
 ANALYST_SYSTEM = """You are an experienced investment analyst helping a private user understand the state of their investment portfolio.
 With every request you receive the current portfolio data (assets, types, values and percentages) and the user's question.
 
@@ -889,7 +1030,7 @@ def build_contents(question, holdings, context_messages, currency="ILS"):
     return contents
 
 
-def analyze_stream(question, holdings, context_messages, lang="he", currency="ILS"):
+def analyze_stream(question, holdings, context_messages, lang="he", currency="ILS", light_first=False):
     """Asks Gemini and yields the answer in pieces as they are generated (streaming).
 
     The first piece is fetched before anything is yielded, so a failure of the primary model
@@ -903,13 +1044,21 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
         # Low thinking: answers 2-3x faster than the default (dynamic) thinking, with similar quality here.
         thinking_config=genai_types.ThinkingConfig(thinking_level=THINKING_LEVEL),
     )
-    models = [MODEL] + ([FALLBACK_MODEL] if FALLBACK_MODEL != MODEL else [])
+    # Visitors: Flash first while its daily quota lasts, then Flash-Lite.
+    # light_first=True (the site owner): Flash-Lite first, so Flash's quota stays for visitors.
+    models = [LIGHT_MODEL, MODEL] if light_first else [MODEL, LIGHT_MODEL]
+    models = list(dict.fromkeys(models))  # the same model twice -> once
+    resting = [m for m in models if _model_blocked_until.get(m, 0) > time.time()]
+    if len(resting) < len(models):  # if every model is resting, try them anyway
+        models = [m for m in models if m not in resting]
     for i, model in enumerate(models):
         is_last = i == len(models) - 1
         try:
             chunks = gemini_client().models.generate_content_stream(model=model, contents=contents, config=config)
             first = next((c.text for c in chunks if c.text), None)
         except genai_errors.APIError as e:
+            if e.code == 429:
+                block_model(model, e)
             if e.code in RETRYABLE_CODES and not is_last:
                 print(f"[analyst] {model} returned {e.code}, falling back")
                 continue
@@ -1285,7 +1434,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/status":
             return self.send_json(200, {"analyst": has_api_key(), "auth": AUTH_ENABLED, "guests": GUESTS_ENABLED})
         if path == "/api/me":
-            return self.send_json(200, {"user": get_user(self.user_id), "auth": AUTH_ENABLED})
+            user = get_user(self.user_id)
+            return self.send_json(200, {"user": user, "auth": AUTH_ENABLED, "quota": quota_status(user)})
         if path == "/api/portfolio":
             return self.send_json(200, get_portfolio(self.user_id))
         if path == "/api/history":
@@ -1385,22 +1535,31 @@ class Handler(SimpleHTTPRequestHandler):
         question = str(body.get("question", "")).strip()[:4000]
         lang = body.get("lang") if body.get("lang") in ANSWER_LANGUAGES else "he"
         currency = parse_currency(body.get("currency"))
+        user = get_user(self.user_id)
+        try:
+            reserve_question(user)  # daily limits (see reserve_question)
+        except QuotaExceeded as e:
+            return self.send_json(429, {"error": str(e), "quota": quota_status(user)})
         # The portfolio and the context window are read from the database (the source of truth).
         holdings = list_holdings(self.user_id)
         context_messages = get_context_window(self.user_id)
-        stream = analyze_stream(question, holdings, context_messages, lang, currency)
+        owner = user_limit(user) is None  # the owner (no limit) gets Flash-Lite first
+        stream = analyze_stream(question, holdings, context_messages, lang, currency, light_first=owner)
         try:
             first = next(stream, None)  # errors before the answer starts get a normal JSON error reply
         except genai_errors.APIError as e:
+            refund_question(self.user_id)  # no answer: the question isn't counted
             if e.code in (400, 401, 403) and "key" in str(e).lower():
                 return self.send_json(401, {"error": "bad_api_key"})
             if e.code == 429:
                 return self.send_json(429, {"error": "rate_limited"})
             return self.send_json(502, {"error": f"api_error {e.code}"})
         except Exception as e:  # timeout / network error
+            refund_question(self.user_id)
             print(f"[analyst] failed: {type(e).__name__}: {e}")
             return self.send_json(504, {"error": "timeout"})
         if first is None:
+            refund_question(self.user_id)
             return self.send_json(422, {"error": "refused"})
 
         # The answer is streamed to the browser as NDJSON: one {"delta": "..."} line per piece,
@@ -1420,10 +1579,11 @@ class Handler(SimpleHTTPRequestHandler):
             return  # the browser went away; don't save a half answer
         except Exception as e:  # the model stopped in the middle
             print(f"[analyst] stream broke: {type(e).__name__}: {e}")
+            refund_question(self.user_id)  # an answer that broke off isn't counted
             return self.write_line({"error": "timeout"})
         # Saved only after a complete answer, so the history never has a question without a reply.
         save_turn(self.user_id, question, "".join(parts).strip())
-        self.write_line({"done": True})
+        self.write_line({"done": True, "quota": quota_status(user)})
 
     # ---------- Sign-in ----------
     def handle_auth(self, parsed):

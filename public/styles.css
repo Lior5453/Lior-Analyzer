@@ -333,6 +333,10 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 }
 .guest-banner a { color: var(--accent); font-weight: 600; margin-inline-start: 6px; }
 
+/* Analyst daily limit */
+.quota-note { margin: 6px 0 0; font-size: 0.8rem; color: var(--text-secondary); }
+.quota-note.empty { color: var(--danger); }
+
 /* Privacy & security (page footer) */
 .page-footer { max-width: 1528px; width: calc(100% - 32px); box-sizing: border-box; margin: 8px auto 24px; }
 .privacy { font-size: 0.85rem; color: var(--text-muted); }

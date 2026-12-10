@@ -47,8 +47,10 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 - The analyst answers in the **language of your question**, like a normal chat: ask in Hebrew and get a Hebrew answer, ask in English and get an English answer, whatever the site language is. If no question is typed, it answers in the site language.
 - The analyst addresses diversification, risk level, currency exposure and liquidity, and ends with practical recommendations.
 - **Fast, streamed answers:** the answer appears word by word as Gemini writes it (usually within about a second) instead of after the whole reply is ready. The model runs with **low thinking**, which cut a typical answer from ~12-20 seconds to ~5-10 seconds in testing with similar quality.
-- If the primary model (`gemini-3.5-flash`) is overloaded or doesn't respond within 25 seconds, the server automatically falls back to a backup model (`gemini-3.5-flash-lite`).
+- **Two models, because of the free quotas.** On Gemini's free tier the quota is per Google Cloud project, and the two models get very different amounts (as shown in [AI Studio → Rate limit](https://aistudio.google.com/rate-limit), December 2026): **Gemini 3.6 Flash** - 5 requests a minute and only **20 a day**; **Gemini 3.5 Flash-Lite** - 15 a minute and **500 a day**. So visitors (guests and signed-in users) are answered by **Flash while its daily quota lasts, and then by Flash-Lite**. The owner is answered by Flash-Lite, so Flash's few daily requests go to visitors.
+- Each model is the other's backup: if the first one is overloaded, out of quota, or doesn't respond within 25 seconds, the server asks the other one. When Flash answers that its **daily** quota is used up, questions skip it until the quota resets (midnight Pacific time), so visitors don't wait for a refusal on every question; after a per-minute refusal it is skipped for a minute.
 - **Chat history with a smart context window** - see below.
+- **Daily limits:** the analyst runs on the site owner's Gemini key, whose free quota every user shares, so each user has a daily limit, set high enough that a normal visitor never notices it: **100** questions for a signed-in user and **50** for a guest. They only stop one visitor from using up the whole day's quota. The whole site is limited to **480** a day, a little below Flash-Lite's 500 plus Flash's 20 (all adjustable, see Settings). The owner has no limit at all and isn't counted against the site total. When only a few questions are left (5 or fewer), a line under the question box says how many; when a limit is reached the user gets a clear message. A question that gets no answer (the AI service failed or timed out) isn't counted. The limits reset at midnight Pacific time (10:00 or 11:00 in Israel), together with Gemini's own daily quota.
 - ⚠️ The analysis is for educational purposes only and is not investment advice.
 
 ### 🔐 Accounts & sign-in (Google)
@@ -173,13 +175,18 @@ All settings are read from environment variables. Locally, put them in the `.env
 | `DATABASE_URL` | No | PostgreSQL connection string (e.g. Neon). Empty = local SQLite file `data/portfolio.db` |
 | `PORT` | No | The port the server listens on (default `8000`; Render sets it) |
 | `HOST` | No | The address the server listens on: `127.0.0.1` (only this computer) by default, `0.0.0.0` on Render (detected automatically) |
-| `GEMINI_MODEL` | No | The analyst's model (default `gemini-3.5-flash`) |
+| `GEMINI_MODEL` | No | The analyst's main model, used first for visitors (default `gemini-3.6-flash`) |
+| `GEMINI_LIGHT_MODEL` | No | The backup model when the main one is out of quota, and the owner's first model (default `gemini-3.5-flash-lite`) |
 | `GEMINI_THINKING_LEVEL` | No | `minimal`, `low` (default), `medium` or `high` |
 | `GOOGLE_CLIENT_ID` | For sign-in | Google OAuth client id. Without it (and the secret) the server runs in local mode, with no sign-in |
 | `GOOGLE_CLIENT_SECRET` | For sign-in | Google OAuth client secret |
 | `PUBLIC_URL` | No | The site's address (default: Render's `RENDER_EXTERNAL_URL` on Render, `http://localhost:<PORT>` locally). Google returns to `PUBLIC_URL/auth/callback`, and cookies are HTTPS-only when it starts with `https://` |
 | `OWNER_EMAIL` | No | Your Google email. On your first sign-in you get the data saved before accounts existed |
 | `ALLOWED_EMAILS` | No | Comma-separated emails allowed to sign in, besides the owner (invite-only) |
+| `ANALYST_DAILY_LIMIT` | No | Analyst questions per signed-in user per day (default `100`) |
+| `GUEST_DAILY_LIMIT` | No | Analyst questions per guest per day (default `50`) |
+| `GUESTS_DAILY_TOTAL` | No | Analyst questions for all guests together per day (default: the same as `ANALYST_DAILY_TOTAL`, i.e. no separate cap for guests) |
+| `ANALYST_DAILY_TOTAL` | No | Analyst questions for the whole site per day (default `480`; the owner isn't counted). Keep it a little below the two models' requests per day (RPD) together: Google no longer publishes fixed free-tier numbers, and [AI Studio → Rate limit](https://aistudio.google.com/rate-limit) shows your project's numbers. The quota is per Google Cloud project, not per key |
 | `OPEN_SIGNUPS` | No | `true` = anyone with a Google account can sign in, and guests can enter without signing in. Default: only the owner and `ALLOWED_EMAILS` |
 
 ### Optional: Google sign-in
@@ -216,23 +223,22 @@ By default the data is stored in the local file `data/portfolio.db`. To store it
 
 4. Restart the server. The startup message shows which database is used (`Database: PostgreSQL (...)` or `Database: SQLite (...)`), and the tables are created automatically.
 
-> The connection string contains a password: keep it only in `.env` (never committed). Remove the line to go back to the local file. Moving your existing local data to the cloud database is a separate step that is coming next.
+> The connection string contains a password: keep it only in `.env` (never committed). Remove the line to go back to the local file. Data saved in the local file isn't copied to the cloud database automatically.
 
 ## Deploy to Render (the hosted site)
 
-The site runs on Render's free plan, in Frankfurt next to the Neon database. `render.yaml` in this repository describes the service, so Render sets it up by itself. Before you start, have the Neon database and the Google OAuth client ready (see above), and your `.env` values at hand.
+The site runs on Render's free plan, in Frankfurt next to the Neon database, **open to everyone with the link**: visitors sign in with Google or enter as a guest. `render.yaml` in this repository describes the service (including `OPEN_SIGNUPS=true`), so Render sets it up by itself. Before you start, have the Neon database and the Google OAuth client ready (see above), and your `.env` values at hand.
 
 1. Sign up at [Render](https://render.com) with your GitHub account, and allow it to access this repository.
-2. Click **New** → **Blueprint**, pick this repository and click **Apply**. Render reads `render.yaml` and asks for the secret values: paste each one from your `.env` **without quotes** (`GEMINI_API_KEY`, `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `OWNER_EMAIL`, and `ALLOWED_EMAILS` with the emails you invite, comma-separated).
+2. Click **New** → **Blueprint**, pick this repository and click **Apply**. Render reads `render.yaml` and asks for the secret values: paste each one from your `.env` **without quotes** (`GEMINI_API_KEY`, `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `OWNER_EMAIL`). The daily analyst limits use their defaults; to change one, add it later under **Environment**.
 3. Wait for the first deploy to finish. The site's address appears at the top of the service page, e.g. `https://portfolio-analyzer-xxxx.onrender.com`.
-4. In the Google Cloud Console, under **Google Auth Platform** → **Clients** → your client, add the redirect URI `https://<your-address>/auth/callback` and save. While the Google app is in "Testing", also add every invited email under **Audience** → **Test users**.
-5. Open the site and sign in.
+4. In the Google Cloud Console, under **Google Auth Platform** → **Clients** → your client, add the redirect URI `https://<your-address>/auth/callback` and save.
+5. Under **Google Auth Platform** → **Audience**, click **Publish app**, so any Google account can sign in, not only test users. (With only the basic sign-in permissions - name and email - Google doesn't require a review.)
+6. Open the site, sign in, and try "Continue as a guest" in a private window.
 
 Every merge into `main` deploys the new version automatically.
 
-**Opening the site to everyone.** The goal is a site that anyone with the link can use: they sign in with their Google account and get their own private portfolio. The site starts invite-only, and opens once the analyst has per-user limits (so visitors can't use up the Gemini key's free quota) and users can delete their account. The privacy & security explanation is already on the site. Opening it then takes two switches:
-1. In Render, under **Environment**, add `OPEN_SIGNUPS` = `true` (the service restarts by itself). This also adds the "Continue as a guest" button.
-2. In the Google Cloud Console, under **Google Auth Platform** → **Audience**, click **Publish app**, so any Google account can sign in, not only test users.
+**Invite-only instead:** in Render, under **Environment**, set `OPEN_SIGNUPS` to `false` and list the invited emails in `ALLOWED_EMAILS` (comma-separated). Guests are then not offered.
 
 **How the server behaves on Render:**
 - It listens on all addresses (`0.0.0.0`) on the port Render gives it, and takes its public address from Render (`RENDER_EXTERNAL_URL`).
@@ -252,6 +258,7 @@ Every merge into `main` deploys the new version automatically.
 | `portfolios` | `id` (PK), `name`, `created_at`, `user_id` (FK → users, one portfolio per user) |
 | `holdings` | `id` (PK), `portfolio_id` (FK → portfolios), `symbol`, `asset_type` (type code, e.g. `etf`), `quantity`, `unit_price` |
 | `chat_messages` | `id` (PK), `portfolio_id` (FK → portfolios), `role` (`user` \| `assistant`), `content`, `created_at` |
+| `analyst_usage` | `day` (`YYYY-MM-DD`, Pacific time, like Gemini's quota), `user_id`, `is_guest`, `count` - analyst questions per user per day, for the daily limits (kept 7 days; no foreign key, so a deleted guest still counts toward the day's totals) |
 | `schema_version` | `version` - the schema changes already applied |
 
 The same schema is used in SQLite and PostgreSQL (in PostgreSQL, ids are identity columns, numbers are `DOUBLE PRECISION` and dates are `TIMESTAMPTZ`).
@@ -269,7 +276,7 @@ Every `/api` endpoint except `/api/status` needs a signed-in user (otherwise `40
 | `POST` | `/auth/logout` | Sign out (a guest's data is deleted) |
 | `POST` | `/auth/guest` | Enter as a guest (only with `OPEN_SIGNUPS=true`): a temporary session cookie that ends when the browser closes, at most 24 hours (`503 guests_busy` when 300 guests are active) |
 | `GET` | `/healthz` | Health check for the hosting service (`{"ok": true}`, no database access) |
-| `GET` | `/api/me` | The signed-in user (`{"user": {...}, "auth": true}`) |
+| `GET` | `/api/me` | The signed-in user and their analyst questions left today (`{"user": {...}, "auth": true, "quota": {"limit": 10, "remaining": 7}}`) |
 | `GET` | `/api/quote?symbol=AAPL` | Live price from Yahoo Finance, converted to ILS, plus the asset class (`instrumentType`). Also used for the USD/ILS rate (`USDILS=X`) |
 | `GET` | `/api/compare?range=1y&currency=ILS` | Portfolio vs. 100% SPY / 100% QQQM returns (`range`: `1mo`, `6mo`, `1y`, `5y`; `currency`: `ILS`, `USD`) |
 | `GET` | `/api/portfolio` | The portfolio and its holdings |
@@ -277,7 +284,7 @@ Every `/api` endpoint except `/api/status` needs a signed-in user (otherwise `40
 | `PUT` | `/api/holdings/<id>` | Update a holding |
 | `DELETE` | `/api/holdings/<id>` | Delete a holding |
 | `POST` | `/api/holdings/import` | One-time import of browser-saved holdings (only if the portfolio is empty) |
-| `POST` | `/api/analyze` | Ask the analyst (`{"question": "...", "lang": "he", "currency": "ILS"}`). The answer is streamed as NDJSON lines: `{"delta": "..."}` pieces, then `{"done": true}` |
+| `POST` | `/api/analyze` | Ask the analyst (`{"question": "...", "lang": "he", "currency": "ILS"}`). The answer is streamed as NDJSON lines: `{"delta": "..."}` pieces, then `{"done": true, "quota": {...}}`. A reached daily limit returns `429` with `quota_user`, `quota_guests` or `quota_site` |
 | `GET` | `/api/history?limit=100` | Recent chat messages |
 | `DELETE` | `/api/history` | Clear the chat history |
 | `GET` | `/api/status` | Whether the analyst (API key), Google sign-in and guest entry are available |
