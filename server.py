@@ -28,6 +28,7 @@ SQLite file (data/portfolio.db).
 """
 import atexit
 import base64
+import builtins
 import datetime
 import hashlib
 import hmac
@@ -258,6 +259,18 @@ def check_public_settings():
 # locally needs no setup. Queries are written once with "?" placeholders, which are
 # turned into PostgreSQL's "%s" when needed; rows come back as dicts in both cases.
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+
+
+def require_tls(url):
+    """A database on another machine is always reached over an encrypted connection: if the
+    connection string doesn't say how (sslmode=...), sslmode=require is added."""
+    host = urllib.parse.urlparse(url).hostname or ""
+    if not url or "sslmode=" in url or host in ("localhost", "127.0.0.1", "::1"):
+        return url
+    return url + ("&" if "?" in url else "?") + "sslmode=require"
+
+
+DATABASE_URL = require_tls(DATABASE_URL)
 USE_POSTGRES = bool(DATABASE_URL)
 DIALECT = "postgres" if USE_POSTGRES else "sqlite"
 
@@ -404,6 +417,11 @@ class _HidePasswords(logging.Filter):
 
 
 logging.getLogger("psycopg.pool").addFilter(_HidePasswords())
+
+
+def print(*args, **kwargs):  # noqa: A001 - every log line of this file goes through here
+    """The server's log lines (shown in Render's Logs): database passwords hidden, written at once."""
+    builtins.print(*(hide_passwords(a) if isinstance(a, str) else a for a in args), flush=True, **kwargs)
 
 if USE_POSTGRES:
     import psycopg
@@ -1393,6 +1411,10 @@ def parse_holding_id(path):
 
 class Handler(SimpleHTTPRequestHandler):
     """Handles every request: static files from public/, sign-in under /auth/, and the JSON API under /api/."""
+
+    # The "Server" header doesn't reveal the Python version (less to go on for an attacker)
+    server_version = "PortfolioAnalyzer"
+    sys_version = ""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=PUBLIC_DIR, **kwargs)

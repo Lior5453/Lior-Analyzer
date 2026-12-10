@@ -79,7 +79,11 @@ Every screen, including the sign-in screen, has a **"Privacy & security"** secti
 - Requests that change data must come from the site's own pages (`Origin` check, against CSRF); Google sign-in uses a one-time `state` and `nonce`.
 - All database queries use parameters (no SQL built from user input). Input is validated (asset type, finite non-negative numbers, length limits), request bodies are limited to 200 KB, and a portfolio holds at most 200 assets.
 - The analyst's answers are shown through a small Markdown renderer that escapes all HTML, and the Content-Security-Policy allows only the site's own scripts.
-- Secrets (`GEMINI_API_KEY`, `DATABASE_URL`, `GOOGLE_CLIENT_SECRET`) are read only from `.env` locally or from Render's environment settings, and are never committed.
+- Secrets (`GEMINI_API_KEY`, `DATABASE_URL`, `GOOGLE_CLIENT_SECRET`) are read only from `.env` locally or from Render's environment settings, and are never committed. They never reach the browser, and database passwords are removed from every log line.
+- The database is reached only over an encrypted connection: if the connection string doesn't set `sslmode`, the server adds `sslmode=require`. Neon also encrypts the stored data on its disks.
+- Only the `public/` folder is served: the server code, `.env`, the database file and the repository files return 404, and folders aren't listed. Response headers: HSTS (HTTPS only), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, and a `Server` header that doesn't reveal versions.
+- Errors shown to users are short codes; details are written only to the server log, without query strings (sign-in codes) or passwords.
+- Abuse limits: daily analyst limits per user, guest and site; at most 300 live guests; request bodies, symbols and portfolio size are capped.
 
 ### 💾 Database & chat memory (SQLite or PostgreSQL)
 - **Two storage options, same features:**
