@@ -58,8 +58,26 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 - **Protection against cross-site requests (CSRF):** requests that change data are accepted only from the site's own pages (their `Origin` header must match the site), and sign-in uses a one-time `state` and `nonce` checked on Google's reply.
 - **The owner's existing data:** the portfolio and chat saved before accounts existed go to the owner (`OWNER_EMAIL`) on their first Google sign-in.
 - **Invite-only by default:** only the owner (`OWNER_EMAIL`) and the emails in `ALLOWED_EMAILS` can sign in; others see "invite-only". Setting `OPEN_SIGNUPS=true` lets anyone with a Google account sign in (for when the site goes public).
-- **Guest mode (no sign-in):** when the site is open to everyone (`OPEN_SIGNUPS=true`), the sign-in screen also offers **"Continue as a guest"**. A guest gets a temporary portfolio and chat, with a clear notice on the sign-in screen and a banner in the app: the data is kept only in this browser and is deleted when it closes (at the latest after 24 hours). How it works: the guest's cookie has no expiry date, so the browser deletes it when it closes; the server deletes guests whose session has ended, with all their data, and the guest session lasts at most 24 hours. "Exit and delete" deletes the guest's data right away, and signing in with Google from guest mode deletes the guest data too. Guests aren't offered while the site is invite-only, so they can't get around the invite list.
+- **Guest mode (no sign-in):** when the site is open to everyone (`OPEN_SIGNUPS=true`), the sign-in screen also offers **"Continue as a guest"**. A guest gets a temporary portfolio and chat, with a clear notice on the sign-in screen and a banner in the app: the portfolio is linked to this browser only and is deleted on "Exit and delete", or within a day after the browser is closed. How it works: the guest's data is stored on the server like anyone else's, under a temporary guest user. The guest's cookie has no expiry date, so the browser deletes it when it closes and the data can no longer be reached; the guest session itself lasts at most 24 hours, and the server deletes guests whose session has ended, with all their data (checked at most once an hour, while someone uses the site). "Exit and delete" deletes the guest's data right away. **Signing in with Google from guest mode keeps the guest portfolio and chat**, moving them to the account, if the account has no data of its own yet; otherwise the account's data is kept and the guest data is deleted. At most 300 guests can be active at once, so guest entry can't fill the database. Guests aren't offered while the site is invite-only, so they can't get around the invite list.
 - **Local mode:** when Google sign-in isn't configured (no `GOOGLE_CLIENT_ID`), there is no sign-in screen and everything belongs to one built-in local user - the way the app always worked on your own computer.
+
+### 🔒 Privacy & security (shown on the site)
+Every screen, including the sign-in screen, has a **"Privacy & security"** section at the bottom of the page that explains to users, in Hebrew and English:
+- **What is saved:** their assets and analyst chat, plus name and email for Google accounts. No passwords are stored.
+- **Where:** the site's cloud database (PostgreSQL), over encrypted connections; the site works only over HTTPS.
+- **Who can see it:** only the user. The site's operator has technical access to the database, for maintenance only.
+- **The analyst:** questions and a portfolio summary (no name or email) are sent to Google Gemini. On Gemini's **free tier**, Google may use this text to improve its products and people may read it, so users are asked not to type personal details (this note also appears under the analyst).
+- **Market prices:** only asset symbols are sent to Yahoo Finance.
+- **Cookies:** one `HttpOnly` sign-in cookie; no ads, tracking or analytics.
+- **Guests** and **deleting data** (assets and chat at any time; a whole account by contacting the owner, until an account-deletion button is added).
+
+**Security measures in the code:**
+- Every API request is tied to the signed-in user; another user's holding is answered with "not found" (tested, see [Testing](#testing)).
+- Session tokens are random and stored only as SHA-256 hashes; cookies are `HttpOnly`, `SameSite=Lax` and `Secure` on HTTPS.
+- Requests that change data must come from the site's own pages (`Origin` check, against CSRF); Google sign-in uses a one-time `state` and `nonce`.
+- All database queries use parameters (no SQL built from user input). Input is validated (asset type, finite non-negative numbers, length limits), request bodies are limited to 200 KB, and a portfolio holds at most 200 assets.
+- The analyst's answers are shown through a small Markdown renderer that escapes all HTML, and the Content-Security-Policy allows only the site's own scripts.
+- Secrets (`GEMINI_API_KEY`, `DATABASE_URL`, `GOOGLE_CLIENT_SECRET`) are read only from `.env` locally or from Render's environment settings, and are never committed.
 
 ### 💾 Database & chat memory (SQLite or PostgreSQL)
 - **Two storage options, same features:**
@@ -212,7 +230,7 @@ The site runs on Render's free plan, in Frankfurt next to the Neon database. `re
 
 Every merge into `main` deploys the new version automatically.
 
-**Opening the site to everyone.** The goal is a site that anyone with the link can use: they sign in with their Google account and get their own private portfolio. The site starts invite-only, and opens once the analyst has per-user limits (so visitors can't use up the Gemini key's free quota) and a privacy page are in place. Opening it then takes two switches:
+**Opening the site to everyone.** The goal is a site that anyone with the link can use: they sign in with their Google account and get their own private portfolio. The site starts invite-only, and opens once the analyst has per-user limits (so visitors can't use up the Gemini key's free quota) and users can delete their account. The privacy & security explanation is already on the site. Opening it then takes two switches:
 1. In Render, under **Environment**, add `OPEN_SIGNUPS` = `true` (the service restarts by itself). This also adds the "Continue as a guest" button.
 2. In the Google Cloud Console, under **Google Auth Platform** → **Audience**, click **Publish app**, so any Google account can sign in, not only test users.
 
@@ -249,13 +267,13 @@ Every `/api` endpoint except `/api/status` needs a signed-in user (otherwise `40
 | `GET` | `/auth/login` | Starts Google sign-in (redirects to Google) |
 | `GET` | `/auth/callback` | Google returns here; starts the session and redirects to `/` (or to `/?auth_error=...`) |
 | `POST` | `/auth/logout` | Sign out (a guest's data is deleted) |
-| `POST` | `/auth/guest` | Enter as a guest (only with `OPEN_SIGNUPS=true`): a temporary session cookie that ends when the browser closes, at most 24 hours |
+| `POST` | `/auth/guest` | Enter as a guest (only with `OPEN_SIGNUPS=true`): a temporary session cookie that ends when the browser closes, at most 24 hours (`503 guests_busy` when 300 guests are active) |
 | `GET` | `/healthz` | Health check for the hosting service (`{"ok": true}`, no database access) |
 | `GET` | `/api/me` | The signed-in user (`{"user": {...}, "auth": true}`) |
 | `GET` | `/api/quote?symbol=AAPL` | Live price from Yahoo Finance, converted to ILS, plus the asset class (`instrumentType`). Also used for the USD/ILS rate (`USDILS=X`) |
 | `GET` | `/api/compare?range=1y&currency=ILS` | Portfolio vs. 100% SPY / 100% QQQM returns (`range`: `1mo`, `6mo`, `1y`, `5y`; `currency`: `ILS`, `USD`) |
 | `GET` | `/api/portfolio` | The portfolio and its holdings |
-| `POST` | `/api/holdings` | Add a holding |
+| `POST` | `/api/holdings` | Add a holding (at most 200 per portfolio) |
 | `PUT` | `/api/holdings/<id>` | Update a holding |
 | `DELETE` | `/api/holdings/<id>` | Delete a holding |
 | `POST` | `/api/holdings/import` | One-time import of browser-saved holdings (only if the portfolio is empty) |
@@ -280,6 +298,8 @@ Portfolio-Analyzer/
 ├── docs/
 │   └── screenshot.png   # Screenshot used in this README
 ├── data/                # Created at runtime - local SQLite database portfolio.db (not committed)
+├── tests/
+│   └── smoke_test.py    # Automated check of sign-in, user isolation, guests and input checks
 ├── server.py            # Python server: static files, REST API, data layer (SQLite / PostgreSQL), Gemini & Yahoo Finance
 ├── requirements.txt     # Python dependencies
 ├── render.yaml          # Render Blueprint: how the hosted site is built and run
@@ -292,13 +312,16 @@ Portfolio-Analyzer/
 ## Code Conventions
 
 - All code, identifiers and comments are in **English**. The code files (`.py`, `.js`, `.html`, `.css`) contain no Hebrew at all.
+- Every Python function and class has a short docstring, and every main JavaScript function has a one-line comment saying what it does; comments explain *why* where the code alone isn't clear (security checks, limits, database differences).
 - **All user-facing text lives in the translation files** `public/locales/he.json` and `public/locales/en.json`, which hold text only. `index.html` has no text of its own: elements are filled in through `data-i18n` attributes, and `app.js` uses `t("key", ...)` for text it builds at runtime. Placeholders such as `{0}` are replaced with values (e.g. amounts or percentages).
 - To add or change a UI string, edit the same key in both files, then bump `LOCALES_VERSION` in `i18n.js` so browsers load the new version.
 - Data that has a fixed set of values (asset types, currencies, ranges) is stored as English codes and translated only for display. Old Hebrew asset types saved by earlier versions are upgraded automatically, using the labels in `he.json`.
 
 ## Testing
 
-After a change, check the main flows in a browser at desktop and phone widths, in both languages: add a holding by symbol (price and type are filled in automatically), add cash, edit, delete, switch to "by type", open "Compare", switch ₪ / $, and ask the analyst a question in Hebrew and in English. With sign-in on, also check that a second Google account sees an empty portfolio of its own, and that signing out returns to the sign-in screen.
+**Automated check:** `python tests/smoke_test.py` starts the server on port 8765 with a fake Google sign-in and checks, against the local SQLite file: that users can't see, change or delete each other's holdings, CSRF and forged sign-in protection, input validation, security headers, that `.env` and `server.py` are never served, the guest flow (enter, exit and delete, sign in and keep the portfolio, expiry cleanup, the guest limit), and sign-out. It prints `PASS` / `FAIL` per check and ends with `FAILURES: []` when all pass. To run it against PostgreSQL too: `python tests/smoke_test.py "postgresql://..."` (use a test database, never the real one: the check adds test users).
+
+**By hand:** After a change, check the main flows in a browser at desktop and phone widths, in both languages: add a holding by symbol (price and type are filled in automatically), add cash, edit, delete, switch to "by type", open "Compare", switch ₪ / $, and ask the analyst a question in Hebrew and in English. With sign-in on, also check that a second Google account sees an empty portfolio of its own, and that signing out returns to the sign-in screen.
 
 ## Tech Stack
 

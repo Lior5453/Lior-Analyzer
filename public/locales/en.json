@@ -119,22 +119,35 @@
   },
   "cashDefaultName": "ILS cash",
   "signInTitle": "Sign in to your portfolio",
-  "signInText": "Each account has its own private portfolio and analyst chat. Nobody else can see them.",
+  "signInText": "Each account has its own private portfolio and analyst chat. Other users can't see them.",
   "signInGoogle": "Sign in with Google",
-  "signInNote": "Only your name and email address are used, to identify your account.",
+  "signInNote": "Google shares only your name and email address with this site, to identify your account. Your password is never seen or stored here.",
   "signOut": "Sign out",
   "authErrors": {
     "failed": "Sign-in didn't work. Please try again.",
     "cancelled": "Sign-in was cancelled.",
     "not_allowed": "The site is invite-only for now, and this account isn't on the list.",
     "not_configured": "Sign-in isn't set up on this server yet.",
-    "guests_closed": "Guest entry isn't available right now."
+    "guests_closed": "Guest entry isn't available right now.",
+    "guests_busy": "Too many guests right now. Please sign in with Google, or try again later."
   },
   "guestContinue": "Continue as a guest",
-  "guestNote": "No sign-in needed. Your portfolio is kept only in this browser and is deleted when you close it (at the latest after 24 hours).",
+  "guestNote": "No sign-in needed. Your guest portfolio is linked to this browser only. It is deleted when you choose \"Exit and delete\", or within a day after you close the browser.",
   "guestLabel": "Guest",
   "guestExit": "Exit and delete",
   "guestExitConfirm": "Exit guest mode? Your guest portfolio and chat will be deleted.",
-  "guestBanner": "Guest mode: your portfolio is kept only in this browser and is deleted when you close it (at the latest after 24 hours).",
-  "guestBannerSignIn": "Sign in with Google to keep it"
+  "guestBanner": "Guest mode: your portfolio is temporary. It is deleted when you choose \"Exit and delete\", or within a day after you close the browser.",
+  "guestBannerSignIn": "Sign in with Google to keep it",
+  "analystPrivacy": "Your question and a summary of your portfolio are sent to Google Gemini to produce the answer. Don't type personal details such as ID or account numbers.",
+  "privacyTitle": "Privacy & security: what is saved and who can see it",
+  "privacyItems": [
+    "What is saved: your assets (names, quantities, prices) and your chat with the analyst. With Google sign-in, also your name and email address. No password is ever stored: Google handles the sign-in.",
+    "Where: in the site's cloud database (PostgreSQL), reached only over encrypted connections. The site itself works only over HTTPS.",
+    "Who can see it: only you. Every account has a separate portfolio, and the server checks on every request that the data belongs to you. The site's operator can technically access the database, for maintenance only.",
+    "The analyst: when you ask a question, the question and a summary of your portfolio (without your name or email) are sent to Google Gemini. The site uses Gemini's free tier, where Google may use the text to improve its products and people at Google may read it, so don't type personal details.",
+    "Market prices: only asset symbols (such as AAPL) are sent to Yahoo Finance, never your quantities or identity.",
+    "Cookies: one sign-in cookie, which page scripts can't read. No ads, no tracking, no analytics.",
+    "Guests: a guest portfolio is linked to one browser and is deleted when you choose \"Exit and delete\", or within a day after the browser is closed. If you then sign in with Google to an account that is still empty, the guest portfolio moves to it.",
+    "Deleting your data: you can delete assets and clear the chat at any time. To delete your whole account, contact the site's owner."
+  ]
 }
