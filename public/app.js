@@ -1,4 +1,4 @@
-// Portfolio Analyzer - client-side logic: holdings form and table, allocation chart,
+// Lior Analyzer - client-side logic: holdings form and table, allocation chart,
 // performance comparison, display currency and the analyst chat.
 // Holdings and chat history are stored on the server (in the signed-in user's private portfolio)
 // and loaded through the /api endpoints. Until the user signs in, only the sign-in screen is shown.
@@ -67,7 +67,6 @@ if (authError) history.replaceState(null, "", location.pathname);
 
 function showLogin() {
   $("#app").hidden = true;
-  $("#delete-account-row").hidden = true;
   $("#user-box").hidden = true;
   $("#login-screen").hidden = false;
   updateLoginError();
@@ -89,7 +88,7 @@ function showApp(me) {
   $("#app").hidden = false;
   $("#user-box").hidden = !(me.auth && me.user);
   $("#guest-banner").hidden = !isGuest;
-  $("#delete-account-row").hidden = !(me.auth && me.user && !isGuest);
+  $("#delete-account").hidden = !(me.auth && me.user && !isGuest);
   updateQuota(me.quota);
   if (me.user && !isGuest) $("#user-email").textContent = me.user.email;
   updateUserBox();
@@ -112,14 +111,37 @@ $("#logout-btn").addEventListener("click", async () => {
   location.replace("/");
 });
 
-// Deletes the signed-in account and all its data (after a confirmation), then returns to the sign-in screen
-$("#delete-account").addEventListener("click", async () => {
-  if (!confirm(t("deleteAccountConfirm"))) return;
+// Delete account, with a double check: the button opens a dialog, and the account is deleted only
+// after the user types DELETE (in any letter case) and confirms. Then back to the sign-in screen.
+const DELETE_WORD = "DELETE";
+const deleteDialog = $("#delete-dialog");
+const deleteInput = $("#delete-confirm-input");
+
+$("#delete-account").addEventListener("click", () => {
+  deleteInput.value = "";
+  $("#delete-submit").disabled = true;
+  $("#delete-error").hidden = true;
+  deleteDialog.showModal();
+  deleteInput.focus();
+});
+
+deleteInput.addEventListener("input", () => {
+  $("#delete-submit").disabled = deleteInput.value.trim().toUpperCase() !== DELETE_WORD;
+});
+
+$("#delete-cancel").addEventListener("click", () => deleteDialog.close());
+
+$("#delete-form").addEventListener("submit", async (e) => {
+  e.preventDefault(); // keep the dialog open until the server answers
+  if (deleteInput.value.trim().toUpperCase() !== DELETE_WORD) return;
+  $("#delete-submit").disabled = true;
   try {
     await api("DELETE", "/api/account");
     location.replace("/");
   } catch {
-    alert(t("deleteAccountFailed"));
+    $("#delete-error").textContent = t("deleteAccountFailed");
+    $("#delete-error").hidden = false;
+    $("#delete-submit").disabled = false;
   }
 });
 

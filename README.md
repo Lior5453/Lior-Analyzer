@@ -1,6 +1,6 @@
 <div align="center">
 
-# 📊 Portfolio Analyzer
+# 📊 Lior Analyzer
 
 **Track an investment portfolio, compare it with the market, and ask an AI analyst about it.**
 
@@ -17,7 +17,7 @@ Sign in with Google, or click **"Continue as a guest"** to try it without an acc
 
 </div>
 
-![Portfolio Analyzer - holdings, asset allocation chart and the AI analyst](docs/screenshot.png)
+![Lior Analyzer - holdings, asset allocation chart and the AI analyst](docs/screenshot.png)
 
 > **Note:** the site runs on Render's free plan, so after 15 minutes without visitors it goes to sleep. The first visit after that takes about a minute to load; after that it is fast.
 
@@ -94,7 +94,7 @@ Security was designed in from the start, and the visitor-facing summary is shown
 | **Data in transit & at rest** | HTTPS only; the database connection always uses TLS (`sslmode=require` is added if missing); Neon encrypts data on disk. |
 | **Secrets** | `GEMINI_API_KEY`, `DATABASE_URL` and `GOOGLE_CLIENT_SECRET` live only in Render's environment settings (or a local `.env` that is git-ignored). They never reach the browser, and database passwords are removed from every log line. |
 | **Least exposure** | Only the `public/` folder is served (no directory listings); server code and config return `404`. Errors shown to users are short codes, and logs leave out query strings (sign-in codes). |
-| **Your data, your choice** | Users can delete holdings, clear the chat, or **delete their whole account** (all data, immediately) from the "Privacy & security" section. Guest data is deleted on exit or within a day. |
+| **Your data, your choice** | Users can delete holdings, clear the chat, or **delete their whole account** (all data, immediately) with "Delete account" next to "Sign out", confirmed by typing `DELETE`. Guest data is deleted on exit or within a day. |
 
 ---
 
@@ -127,7 +127,7 @@ Security was designed in from the start, and the visitor-facing summary is shown
 ### 🔐 Accounts, guests and sign-in
 - **Google sign-in:** each user gets a private portfolio and chat. Only name, email and Google account id are kept.
 - **Guest mode:** "Continue as a guest" gives a temporary portfolio linked to one browser. It is deleted on "Exit and delete", or within a day after the browser closes. Signing in with Google from guest mode keeps the guest portfolio if the account is still empty.
-- **Delete my account:** a signed-in user can delete the account and all its data at any time.
+- **Delete account:** next to "Sign out", a signed-in user can delete the account and all its data at any time. A dialog asks them to type `DELETE` first, so it can't happen by accident.
 - **Open or invite-only:** the live site is open to everyone (`OPEN_SIGNUPS=true`). Without it, only `OWNER_EMAIL` and `ALLOWED_EMAILS` can sign in, and guests aren't offered.
 
 ### 🌐 Hebrew / English, ₪ / $
@@ -190,8 +190,8 @@ The live site needs nothing from you. To run your own copy (for development, or 
 **Requirements:** Python 3.10+
 
 ```bash
-git clone https://github.com/Lior5453/Portfolio-Analyzer.git
-cd Portfolio-Analyzer
+git clone https://github.com/Lior5453/Lior-Analyzer.git
+cd Lior-Analyzer
 pip install -r requirements.txt
 cp .env.example .env          # Windows PowerShell: Copy-Item .env.example .env
 python server.py              # then open http://localhost:8000
@@ -235,7 +235,7 @@ All settings are read from environment variables: on Render from the service's *
 
 Without these settings the app runs in local mode (no sign-in). To turn on sign-in, create a Google OAuth client once (free):
 
-1. Open the [Google Cloud Console](https://console.cloud.google.com/) and create a project (e.g. "Portfolio Analyzer").
+1. Open the [Google Cloud Console](https://console.cloud.google.com/) and create a project (e.g. "Lior Analyzer").
 2. Go to **Google Auth Platform** and click **Get started**: enter the app name and your email, choose **External** as the audience, and finish.
 3. Under **Audience**, add your own Gmail address as a **test user**. While the app is in "Testing", only test users can sign in; click **Publish app** when the site goes public (see Deploy to Render).
 4. Under **Clients**, click **Create client** → application type **Web application**. Under **Authorized redirect URIs** add `http://localhost:8000/auth/callback` (and later the hosted site's `https://.../auth/callback`). Click **Create**.
@@ -273,9 +273,9 @@ The live site runs on Render's free plan, in Frankfurt next to the Neon database
 
 1. Sign up at [Render](https://render.com) with your GitHub account, and allow it to access this repository.
 2. Click **New** → **Blueprint**, pick this repository and click **Apply**. Render reads `render.yaml` and asks for the secret values: paste each one from your `.env` **without quotes** (`GEMINI_API_KEY`, `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `OWNER_EMAIL`). The daily analyst limits use their defaults; to change one, add it later under **Environment**.
-3. Wait for the first deploy to finish. The site's address appears at the top of the service page, e.g. `https://portfolio-analyzer-xxxx.onrender.com`.
+3. Wait for the first deploy to finish. The site's address appears at the top of the service page, e.g. `https://lior-analyzer.onrender.com`.
 4. In the Google Cloud Console, under **Google Auth Platform** → **Clients** → your client, add the redirect URI `https://<your-address>/auth/callback` and save.
-5. Under **Google Auth Platform** → **Branding**, fill in what Google needs before publishing: the **App name** (`Portfolio Analyzer`), a **User support email**, the **Application home page** (`https://<your-address>`), the **Application privacy policy link** (`https://<your-address>/privacy`), under **Authorized domains** your site's full address without `https://` (e.g. `portfolio-analyzer-xxxx.onrender.com`; `onrender.com` alone isn't accepted, because every Render site shares it), and a **Developer contact** email. Save.
+5. Under **Google Auth Platform** → **Branding**, fill in what Google needs before publishing: the **App name** (`Lior Analyzer`), a **User support email**, the **Application home page** (`https://<your-address>`), the **Application privacy policy link** (`https://<your-address>/privacy`), under **Authorized domains** your site's full address without `https://` (e.g. `lior-analyzer.onrender.com`; `onrender.com` alone isn't accepted, because every Render site shares it), and a **Developer contact** email. Save.
 6. Under **Google Auth Platform** → **Audience**, click **Publish app**, so any Google account can sign in, not only test users. (With only the basic sign-in permissions - name and email - Google doesn't require a review.)
 7. Open the site, sign in, and try "Continue as a guest" in a private window.
 
@@ -297,7 +297,7 @@ Every merge into `main` deploys the new version automatically.
 ## Project structure
 
 ```
-Portfolio-Analyzer/
+Lior-Analyzer/
 ├── server.py            # Python server: static files, REST API, sign-in, data layer (PostgreSQL / SQLite), Gemini & Yahoo Finance
 ├── public/              # Front end (the only folder served to the browser)
 │   ├── index.html       # Page structure (all text comes from the locale files)

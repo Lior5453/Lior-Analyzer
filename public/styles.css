@@ -313,7 +313,20 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Sign-in */
 .user-box { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .user-email { font-size: 0.85rem; color: var(--text-secondary); overflow-wrap: anywhere; }
-.user-box .btn-secondary { padding: 4px 12px; }
+.user-box .btn-secondary { padding: 4px 12px; white-space: nowrap; }
+.btn-danger { color: var(--danger); border-color: var(--danger); }
+.btn-danger:hover { background: var(--danger); color: #fff; }
+
+/* Delete-account dialog (a second confirmation: type DELETE) */
+.confirm-dialog { max-width: 420px; width: calc(100% - 32px); color: var(--text-primary); }
+.confirm-dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+.confirm-dialog h2 { margin-top: 0; }
+.confirm-dialog p { color: var(--text-secondary); }
+.confirm-dialog label { display: block; margin-bottom: 6px; font-weight: 600; }
+.confirm-dialog input { width: 100%; box-sizing: border-box; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.btn-danger-solid { background: var(--danger); }
+.btn-danger-solid:disabled { opacity: 0.5; cursor: not-allowed; }
 .login-card { max-width: 440px; margin: 48px auto; text-align: center; }
 .login-card h2 { margin-top: 0; }
 .login-card p { color: var(--text-secondary); }
