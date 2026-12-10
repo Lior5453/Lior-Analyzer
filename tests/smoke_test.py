@@ -15,20 +15,25 @@ if not DBURL:  # a separate SQLite file, deleted first, so the real data/portfol
     server.DB_PATH = os.path.join(REPO, "data", "smoke_test.db")
     if os.path.exists(server.DB_PATH):
         os.remove(server.DB_PATH)
+# Fake Google: the sign-in "code" picks a test user
 server.google_identity = lambda code, nonce: {"a": ("sub-a", "a@x.com", "A"), "b": ("sub-b", "b@x.com", "B")}[code]
 server.init_db()
 srv = server.ThreadingHTTPServer(("127.0.0.1", 8765), server.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 B = "http://localhost:8765"
 class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **k): return None
+    """Keeps redirects as they are, so the test can read their Location and cookies."""
+    def redirect_request(self, *a, **k):
+        return None
 opener = urllib.request.build_opener(NoRedirect)
 fails = []
 def check(name, cond):
+    """Prints PASS / FAIL for one check and remembers the failures."""
     print(("PASS " if cond else "FAIL ") + name)
     if not cond: fails.append(name)
 
 def req(method, path, body=None, cookies=None, origin=True):
+    """Sends one request like the browser would. Returns (status, JSON body, cookies set, headers)."""
     h = {"Host": "localhost:8765"}
     if origin: h["Origin"] = B
     if body is not None: h["Content-Type"] = "application/json"
@@ -45,12 +50,14 @@ def req(method, path, body=None, cookies=None, origin=True):
     return resp.status, data, set_c, resp.headers
 
 def login(code, cookies=None):
+    """Signs in through /auth/login and /auth/callback (Google is faked). Returns the session token."""
     s, _, c, h = req("GET", "/auth/login", origin=False)
     state = c["oauth_state"]; st = state.split(".")[0]
     jar = dict(cookies or {}); jar["oauth_state"] = state
     s, _, c, h = req("GET", f"/auth/callback?state={st}&code={code}", cookies=jar, origin=False)
     return c.get("session")
 
+# ---------- Signed-in users can only reach their own data ----------
 check("unauth portfolio 401", req("GET", "/api/portfolio")[0] == 401)
 check("status public", req("GET", "/api/status")[1]["guests"] is True)
 check("security headers", "frame-ancestors 'none'" in req("GET", "/")[3]["Content-Security-Policy"])
@@ -71,7 +78,7 @@ check("forged callback state rejected", "auth_error=failed" in (req("GET", "/aut
 check("long quote symbol 400", req("GET", "/api/quote?symbol=" + "A" * 40, cookies={"session": a})[0] == 400)
 check("dir traversal blocked", req("GET", "/../server.py", origin=False)[0] in (400, 404))
 check("no .env served", req("GET", "/.env", origin=False)[0] == 404)
-# guest flow
+# ---------- Guest mode ----------
 s, _, c, _ = req("POST", "/auth/guest")
 g = c.get("session"); check("guest created", s == 200 and bool(g))
 check("guest cookie has no Max-Age", "Max-Age" not in req("POST", "/auth/guest")[3]["Set-Cookie"])

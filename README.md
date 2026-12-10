@@ -312,6 +312,7 @@ Portfolio-Analyzer/
 ## Code Conventions
 
 - All code, identifiers and comments are in **English**. The code files (`.py`, `.js`, `.html`, `.css`) contain no Hebrew at all.
+- Every Python function and class has a short docstring, and every main JavaScript function has a one-line comment saying what it does; comments explain *why* where the code alone isn't clear (security checks, limits, database differences).
 - **All user-facing text lives in the translation files** `public/locales/he.json` and `public/locales/en.json`, which hold text only. `index.html` has no text of its own: elements are filled in through `data-i18n` attributes, and `app.js` uses `t("key", ...)` for text it builds at runtime. Placeholders such as `{0}` are replaced with values (e.g. amounts or percentages).
 - To add or change a UI string, edit the same key in both files, then bump `LOCALES_VERSION` in `i18n.js` so browsers load the new version.
 - Data that has a fixed set of values (asset types, currencies, ranges) is stored as English codes and translated only for display. Old Hebrew asset types saved by earlier versions are upgraded automatically, using the labels in `he.json`.

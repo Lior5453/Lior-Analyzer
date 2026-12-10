@@ -1201,10 +1201,13 @@ def parse_holding_id(path):
 
 
 class Handler(SimpleHTTPRequestHandler):
+    """Handles every request: static files from public/, sign-in under /auth/, and the JSON API under /api/."""
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=PUBLIC_DIR, **kwargs)
 
     def end_headers(self):
+        """Adds the caching rule and the security headers to every response."""
         # Static files: the browser must check for a newer version on every load (a cheap 304 if unchanged),
         # so after an update it never runs an old app.js against the new server.
         # (API and sign-in replies set their own Cache-Control.)
@@ -1277,6 +1280,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json(500, {"error": "internal_error"})
 
     def api_get(self, parsed):
+        """GET endpoints (reading data)."""
         path = parsed.path
         if path == "/api/status":
             return self.send_json(200, {"analyst": has_api_key(), "auth": AUTH_ENABLED, "guests": GUESTS_ENABLED})
@@ -1298,6 +1302,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_json(404, {"error": "not found"})
 
     def api_post(self, parsed):
+        """POST endpoints (adding data and asking the analyst)."""
         path = parsed.path
         if path == "/api/analyze":
             return self.handle_analyze()
@@ -1319,6 +1324,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_json(404, {"error": "not found"})
 
     def api_put(self, parsed):
+        """PUT /api/holdings/<id>: update one of the user's holdings."""
         holding_id = parse_holding_id(parsed.path)
         if holding_id is None:
             return self.send_json(404, {"error": "not found"})
@@ -1328,6 +1334,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_json(200, holding)
 
     def api_delete(self, parsed):
+        """DELETE endpoints: one holding, or the whole chat history."""
         if parsed.path == "/api/history":
             clear_chat_history(self.user_id)
             return self.send_json(200, {"ok": True})
@@ -1340,6 +1347,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---------- Handlers ----------
     def handle_quote(self, parsed):
+        """GET /api/quote?symbol=...: the live price from Yahoo Finance."""
         symbol = urllib.parse.parse_qs(parsed.query).get("symbol", [""])[0].strip().upper()
         if not symbol or len(symbol) > 30:
             raise BadRequest("symbol must be 1-30 characters")
@@ -1353,6 +1361,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_json(200, data)
 
     def handle_compare(self, parsed):
+        """GET /api/compare: the user's portfolio vs. the benchmarks over a time range."""
         params = urllib.parse.parse_qs(parsed.query)
         range_key = params.get("range", ["1y"])[0]
         currency = parse_currency(params.get("currency", ["ILS"])[0])
@@ -1369,6 +1378,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_json(200, data)
 
     def handle_analyze(self):
+        """POST /api/analyze: asks Gemini about the user's portfolio and streams the answer back."""
         if not has_api_key():
             return self.send_json(503, {"error": "no_api_key"})
         body = self.read_json()
