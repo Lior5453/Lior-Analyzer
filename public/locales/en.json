@@ -162,5 +162,123 @@
     "Cookies: one sign-in cookie. No ads, no tracking, no analytics.",
     "Guests: a guest portfolio stays in one browser until it is closed, and is deleted when you choose \"Exit and delete\", or automatically within 24 hours. If you then sign in with Google to an account that is still empty, the guest portfolio moves to it.",
     "Deleting your data: you can delete assets and clear the chat at any time, and delete your whole account with \"Delete account\" next to \"Sign out\" at the top. Your account, portfolio and chat are deleted immediately and permanently (a guest's data is deleted with \"Exit and delete\")."
-  ]
+  ],
+  "brandTagline": "AI-powered portfolio analyzer",
+  "navDashboard": "Dashboard",
+  "navBacktest": "Backtest",
+  "navAnalyst": "AI analyst",
+  "navArch": "How it's built",
+  "navSignIn": "Sign in",
+  "navGuest": "Try as a guest",
+  "skipToLogin": "Skip to sign-in",
+  "lpPill": "Live prices · Gemini AI · Full-stack",
+  "lpTitle1": "Your investment portfolio,",
+  "lpTitle2": "with a personal AI analyst.",
+  "lpLead": "Live prices from Yahoo Finance, an S&P 500 backtest and a Gemini analyst",
+  "lpTyped": [
+    "that knows your numbers.",
+    "that answers in Hebrew and English.",
+    "that remembers the conversation."
+  ],
+  "lpCtaGoogle": "Sign in with Google",
+  "lpCtaGuest": "Try it as a guest, no sign-up",
+  "lpCtaCode": "Code on GitHub",
+  "lpStack": [
+    "Python",
+    "PostgreSQL · Neon",
+    "Google Gemini",
+    "Google OAuth",
+    "Vanilla JS + SVG",
+    "Render CI/CD",
+    "Hebrew / English"
+  ],
+  "lpSample": "Sample data",
+  "lpStats": [
+    [
+      "+21.4%",
+      "Sample portfolio, last 12 months"
+    ],
+    [
+      "+6.6",
+      "Points above the S&P 500"
+    ],
+    [
+      "5 years",
+      "Backtest with dividends and FX"
+    ],
+    [
+      "10",
+      "Exchanges the analyst remembers"
+    ]
+  ],
+  "lpBtEyebrow": "Backtest",
+  "lpBtTitle1": "Would you have beaten",
+  "lpBtTitle2": "the S&P 500?",
+  "lpBtDesc": "Scroll, and the chart builds week by week: the sample portfolio vs. the same amount in SPY or QQQM.",
+  "lpBtSteps": [
+    "Pull dividend-adjusted price history from Yahoo Finance",
+    "Convert to shekels at each day's historical exchange rate",
+    "Weight by your allocation and compare, from 1 month to 5 years"
+  ],
+  "lpAiEyebrow": "AI analyst",
+  "lpAiTitle1": "An analyst that knows",
+  "lpAiTitle2": "your numbers.",
+  "lpAiDesc": "Every question goes to Google Gemini with a snapshot of the portfolio, and the answer streams in word by word, in the language you asked in.",
+  "lpAiFeatures": [
+    [
+      "⚡ Streaming",
+      "The answer arrives in real time, no waiting for the end."
+    ],
+    [
+      "🧠 Memory",
+      "Remembers the last 10 exchanges, saved in PostgreSQL."
+    ],
+    [
+      "🛟 Automatic fallback",
+      "If the model is busy, it switches to Flash-Lite without you noticing."
+    ],
+    [
+      "🔐 Privacy",
+      "Each user sees only their own portfolio and chat."
+    ]
+  ],
+  "lpAiQuestion": "Is my portfolio too risky?",
+  "lpAiAnswer": [
+    "In short: **yes, the risk is high** compared with a balanced portfolio.",
+    "**33% is in Bitcoin**, an asset that can fall 50% within months. Together with SPY and QQQM, about 84% is in risk assets.",
+    "What I'd consider: cut crypto to **10–15%**, raise bonds to **15%**, and add exposure outside the US."
+  ],
+  "lpAiPrevQ": "How can I improve diversification?",
+  "lpAiPrevA": "Right now **84% of the portfolio** is US stocks and crypto. Consider bonds, non-US markets and real estate to smooth out volatility.",
+  "lpAiMeta": [
+    "✓ Based on the portfolio's 7 holdings",
+    "Streamed live",
+    "Remembers 5/10"
+  ],
+  "lpArchEyebrow": "How it's built",
+  "lpArchTitle1": "Built",
+  "lpArchTitle2": "end to end.",
+  "lpArchDesc": "A Python server written without a framework, a managed database, Google sign-in, and automatic deploys from GitHub on every merge.",
+  "lpLoginEyebrow": "Sign in",
+  "lpLoginTitle1": "Ready to",
+  "lpLoginTitle2": "try it?",
+  "lpLoginText": "Sign in with Google to get a private portfolio and your own analyst chat, or try it as a guest without signing up.",
+  "lpPerks": [
+    "🔐 A private portfolio per account, no one else can see it",
+    "🧠 Your chat with the analyst is kept between visits",
+    "🗑️ Delete the account and all its data in two clicks"
+  ],
+  "lpOr": "or",
+  "lpFooter": "Built by Lior",
+  "kpiValue": "Portfolio value",
+  "kpiHoldings": "{0} holdings · {1} types",
+  "kpiReturn": "Return · 12 months",
+  "kpiVsSpy": "S&P 500: {0}",
+  "kpiLoading": "Calculating…",
+  "kpiNoData": "No data right now",
+  "kpiTop": "Largest holding",
+  "kpiTopShare": "{0} of the portfolio",
+  "kpiTypes": "Top asset type",
+  "analystBadge": "Gemini · live streaming",
+  "liveData": "Live prices · Yahoo Finance"
 }

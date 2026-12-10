@@ -65,10 +65,19 @@ async function api(method, url, body) {
 const authError = new URLSearchParams(location.search).get("auth_error");
 if (authError) history.replaceState(null, "", location.pathname);
 
+// The page has two modes: the landing page with the sign-in card ("is-landing") and the dashboard
+// ("is-app"). The body class lets the CSS and landing.js show the parts that belong to each mode.
+function setMode(mode) {
+  document.body.classList.toggle("is-landing", mode === "landing");
+  document.body.classList.toggle("is-app", mode === "app");
+  document.dispatchEvent(new CustomEvent("modechange", { detail: mode }));
+}
+
 function showLogin() {
   $("#app").hidden = true;
   $("#user-box").hidden = true;
   $("#login-screen").hidden = false;
+  setMode("landing"); // after the landing page is visible, so landing.js can measure it
   updateLoginError();
   showGuestEntry();
 }
@@ -86,6 +95,7 @@ function showApp(me) {
   isGuest = Boolean(me.user?.is_guest);
   $("#login-screen").hidden = true;
   $("#app").hidden = false;
+  setMode("app");
   $("#user-box").hidden = !(me.auth && me.user);
   $("#guest-banner").hidden = !isGuest;
   $("#delete-account").hidden = !(me.auth && me.user && !isGuest);
@@ -100,9 +110,13 @@ function updateUserBox() {
   $("#logout-btn").textContent = t(isGuest ? "guestExit" : "signOut");
 }
 
-// The guest button is shown only when the server allows guests
+// The guest buttons (in the sign-in card, the top bar and the hero) are shown only when the server allows guests
 async function showGuestEntry() {
-  try { $("#guest-entry").hidden = !(await api("GET", "/api/status")).guests; } catch {}
+  try {
+    const guests = (await api("GET", "/api/status")).guests;
+    $("#guest-entry").hidden = !guests;
+    document.querySelectorAll("[data-guest]").forEach((btn) => { btn.hidden = !guests; });
+  } catch {}
 }
 
 $("#logout-btn").addEventListener("click", async () => {
@@ -145,14 +159,18 @@ $("#delete-form").addEventListener("submit", async (e) => {
   }
 });
 
-$("#guest-btn").addEventListener("click", async () => {
+// Starts a guest session. On failure the reason is shown in the sign-in card, which is scrolled into view.
+async function startGuest() {
   try { await api("POST", "/auth/guest"); location.replace("/"); }
   catch (err) {
     const el = $("#login-error");
     el.hidden = false;
     el.textContent = t("authErrors")[err.data?.error] || t("authErrors").failed;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
   }
-});
+}
+$("#guest-btn").addEventListener("click", startGuest);
+document.querySelectorAll("[data-guest]").forEach((btn) => btn.addEventListener("click", startGuest));
 
 // Loads the signed-in user's portfolio from the server and draws the table and chart
 async function loadPortfolio() {
@@ -337,6 +355,74 @@ async function remove(id) {
   render();
 }
 
+// ---------- Summary cards (KPIs) ----------
+// Four cards above the dashboard: total value, 12-month return vs. the S&P 500, the largest
+// holding and the largest asset type. The return comes from the same /api/compare data as the
+// Compare view (range 1y), so opening Compare → 1 year afterwards reuses it from the cache.
+const kpiState = { seq: 0, animated: false };
+
+// Counts a number up from 0 the first time the cards are filled (skipped when the user prefers less motion)
+function countUp(el, target, format) {
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  if (reduce) { el.textContent = format(target); return; }
+  const start = performance.now(), ms = 1100;
+  const step = (now) => {
+    const k = Math.min(1, (now - start) / ms);
+    el.textContent = format(target * (1 - Math.pow(1 - k, 3)));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// Sums the holdings by a key ("name" or "type") and returns the largest group as [key, value]
+function largestBy(key) {
+  const sums = new Map();
+  for (const h of state.holdings) sums.set(h[key], (sums.get(h[key]) || 0) + valueOf(h));
+  return [...sums.entries()].sort((a, b) => b[1] - a[1])[0];
+}
+
+function renderKpis() {
+  const sum = total();
+  const n = state.holdings.length;
+  const valueEl = $("#kpi-value");
+  if (n && !kpiState.animated) { kpiState.animated = true; countUp(valueEl, sum, (v) => money.format(v)); }
+  else valueEl.textContent = n ? money.format(sum) : "—";
+  const types = new Set(state.holdings.map((h) => h.type)).size;
+  $("#kpi-value-sub").textContent = n ? t("kpiHoldings", n, types) : "";
+
+  const top = n ? largestBy("name") : null;
+  const topHolding = top && state.holdings.find((h) => h.name === top[0]);
+  $("#kpi-top").textContent = top ? holdingName(topHolding.name, topHolding.type) : "—";
+  $("#kpi-top-sub").textContent = top && sum ? t("kpiTopShare", pct(top[1] / sum)) : "";
+
+  const topType = n ? largestBy("type") : null;
+  $("#kpi-type").textContent = topType ? typeLabel(topType[0]) : "—";
+  $("#kpi-type-sub").textContent = topType && sum ? t("kpiTopShare", pct(topType[1] / sum)) : "";
+
+  loadKpiReturn();
+}
+
+// Fills the 12-month return card (portfolio vs. SPY) from the comparison data
+async function loadKpiReturn() {
+  const el = $("#kpi-return"), sub = $("#kpi-return-sub");
+  const seq = ++kpiState.seq;
+  el.classList.remove("up", "down");
+  if (!state.holdings.length) { el.textContent = "—"; sub.textContent = ""; return; }
+  let data;
+  try {
+    data = await fetchComparison("1y");
+  } catch {
+    if (seq === kpiState.seq) { el.textContent = "—"; sub.textContent = t("kpiNoData"); }
+    return;
+  }
+  if (seq !== kpiState.seq || !data) return; // the holdings changed meanwhile, or it is still loading
+  const last = (key) => data.series.find((s) => s.key === key)?.returns.at(-1);
+  const mine = last("portfolio"), spy = last("SPY");
+  el.innerHTML = ltr(signedPct(mine));
+  el.classList.add(mine >= 0 ? "up" : "down");
+  sub.innerHTML = t("kpiVsSpy", ltr(signedPct(spy)));
+}
+
 // ---------- Chart grouping ----------
 // Color is tied to the entity (name/type) by insertion order, so it stays stable when values change
 function slices() {
@@ -383,6 +469,7 @@ function colorForHolding(h, list) {
 function render() {
   renderTable();
   renderChart();
+  renderKpis();
   if (!$("#compare").hidden) loadComparison(); // holdings changed while the comparison is open
 }
 
@@ -546,6 +633,20 @@ const fullDate = (t) => new Date(t * 1000).toLocaleDateString(locale(), { day: "
 // Cached data is reused only while the holdings stay the same
 const holdingsKey = () => JSON.stringify(state.holdings.map((h) => [h.name, h.quantity, h.price]));
 
+// Returns the comparison data for a range, from the cache when the holdings and currency are unchanged.
+// Requests already on their way are shared, so the KPI card and the Compare view never ask twice.
+const pendingCompare = {};
+async function fetchComparison(range) {
+  const cacheKey = range + state.currency + holdingsKey();
+  if (compareState.cache[cacheKey]) return compareState.cache[cacheKey];
+  if (!pendingCompare[cacheKey]) {
+    pendingCompare[cacheKey] = api("GET", `/api/compare?range=${range}&currency=${state.currency}`)
+      .then((data) => (compareState.cache[cacheKey] = data))
+      .finally(() => delete pendingCompare[cacheKey]);
+  }
+  return pendingCompare[cacheKey];
+}
+
 // Loads and draws the portfolio vs. SPY / QQQM comparison for the selected range
 async function loadComparison() {
   const range = compareState.range;
@@ -558,14 +659,12 @@ async function loadComparison() {
     summary.textContent = t("compareEmpty");
     return;
   }
-  const cacheKey = range + state.currency + holdingsKey();
-  let data = compareState.cache[cacheKey];
+  let data = compareState.cache[range + state.currency + holdingsKey()];
   if (!data) {
     summary.textContent = t("compareLoading");
     compareSvg.classList.add("loading");
     try {
-      data = await api("GET", `/api/compare?range=${range}&currency=${state.currency}`);
-      compareState.cache[cacheKey] = data;
+      data = await fetchComparison(range);
     } catch {
       if (seq === compareState.seq) summary.textContent = t("compareFailed");
       compareSvg.classList.remove("loading");
@@ -625,7 +724,8 @@ function renderComparison() {
   for (const s of order) {
     const st = COMPARE_SERIES[s.key];
     const d = s.returns.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
-    out += `<path class="cmp-line" d="${d}" stroke="${st.color}" stroke-width="${st.width}"/>`;
+    // data-key lets the stylesheet give the portfolio line its glow
+    out += `<path class="cmp-line" data-key="${s.key}" d="${d}" stroke="${st.color}" stroke-width="${st.width}"/>`;
   }
 
   // End-of-line labels, nudged apart so they never overlap

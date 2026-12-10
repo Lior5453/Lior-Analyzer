@@ -17,7 +17,16 @@ Sign in with Google, or click **"Continue as a guest"** to try it without an acc
 
 </div>
 
-![Lior Analyzer - holdings, asset allocation chart and the AI analyst](docs/screenshot.png)
+![Lior Analyzer - the dashboard of a signed-in user: summary cards, holdings, allocation chart and an AI analyst answer](docs/screenshot.png)
+
+<p align="center"><b>▶ <a href="docs/demo.mp4">Watch the 50-second demo video</a></b> (the landing page's scroll animations, signing in, the dashboard and the AI analyst)</p>
+
+<details>
+<summary><b>The landing page</b> (what a visitor sees before signing in)</summary>
+
+![Lior Analyzer landing page: a dark neon hero with a tilting dashboard preview](docs/landing.png)
+
+</details>
 
 > **Note:** the site runs on Render's free plan, so after 15 minutes without visitors it goes to sleep. The first visit after that takes about a minute to load; after that it is fast.
 
@@ -32,7 +41,9 @@ Lior Analyzer is a full-stack web app for a personal investment portfolio. You e
 - 📊 **Backtest vs. the market:** would today's portfolio have beaten 100% SPY or 100% QQQM over 1 month to 5 years? Uses dividend-adjusted prices and historical exchange rates.
 - 🤖 **AI analyst (Google Gemini):** answers stream in word by word, in the language of the question, and remember the last 10 exchanges.
 - 🔐 **Google sign-in** with a private portfolio per user, a **guest mode** for trying it without an account, and **account deletion** in two clicks.
-- 🌐 **Hebrew and English** (RTL and LTR), light and dark mode, and a responsive layout for phone, tablet and desktop.
+- 📋 **Summary cards** at the top of the dashboard: total value, 12-month return vs. the S&P 500, the largest holding and the leading asset type.
+- ✨ **An animated landing page** for visitors: the dashboard preview straightens as you scroll, a backtest chart draws itself while you scroll through it, the AI analyst types a sample answer, and an architecture diagram shows data flowing. It uses sample data only, and respects the "reduce motion" setting.
+- 🌐 **Hebrew and English** (RTL and LTR), a dark "neon glass" design, and a responsive layout for phone, tablet and desktop.
 
 ## Architecture
 
@@ -106,9 +117,16 @@ With no settings, the app runs in **local development mode**: one built-in user,
 ```bash
 python tests/smoke_test.py                        # SQLite, no accounts or keys needed
 python tests/smoke_test.py "postgresql://..."     # the same checks against an empty TEST PostgreSQL database
+
+pip install playwright && playwright install chromium
+python tests/ui_test.py                           # clicks through the whole site in a real browser (80 checks)
+python tests/ui_test.py --serve                   # only start the test server, to look around at http://localhost:8766
+python tests/capture_media.py                     # remake docs/screenshot.png, docs/landing.png and docs/demo.mp4 (needs ffmpeg)
 ```
 
 The smoke test starts the server with a fake Google sign-in and runs 40+ end-to-end checks: users can't read, change or delete each other's data; CSRF and forged sign-in links are rejected; input validation and security headers; `.env` and server code are never served; the full guest flow (enter, exit, sign in and keep the portfolio, expiry cleanup, guest cap); and account deletion (every row of the user is gone, every browser is signed out, other users are untouched). It ends with `FAILURES: []`.
+
+The UI test runs the real server with fake Google sign-in, fake Yahoo Finance prices and a fake Gemini, then uses a real Chromium to click every button: the landing page's animations and language switch, guest mode, adding / editing / deleting assets (including cash), the summary cards, every chart view and comparison range, the currency switch, the analyst (suggested questions, typed questions, history after reload, clearing), signing in with Google, deleting the account, the privacy page, and no sideways scrolling on a phone or tablet with the real Content-Security-Policy. It fails on any JavaScript error.
 
 ## Project structure
 
@@ -117,14 +135,20 @@ Lior-Analyzer/
 ├── server.py            # HTTP server: REST API, Google sign-in, sessions, data layer, Gemini and Yahoo Finance
 ├── public/              # Front end (the only folder served to the browser)
 │   ├── index.html       # Page structure (no text of its own: all text comes from locales/)
-│   ├── app.js           # Holdings, charts, comparison, currency, analyst chat, account controls
+│   ├── app.js           # Holdings, summary cards, charts, comparison, currency, analyst chat, account controls
+│   ├── landing.js       # The landing page's animations (sample data only)
 │   ├── i18n.js          # Loads the translation files and switches language and direction
 │   ├── preload.js       # Sets the page direction before first paint
-│   ├── styles.css       # Light and dark themes, responsive layout
+│   ├── styles.css       # The dark "neon glass" design, animations, responsive layout
+│   ├── fonts/           # Heebo, Space Grotesk and JetBrains Mono, self-hosted (the CSP allows no outside fonts)
+│   ├── favicon.svg      # The site icon
 │   ├── privacy.html     # Public privacy policy (served at /privacy)
 │   └── locales/         # en.json and he.json: every user-facing string
-├── tests/smoke_test.py  # End-to-end security and flow checks
-├── docs/                # SETUP.md (run and deploy), REFERENCE.md (features, schema, API), screenshot
+├── tests/
+│   ├── smoke_test.py    # End-to-end security and flow checks (no browser)
+│   ├── ui_test.py       # Clicks through the whole site in a real browser (Playwright)
+│   └── capture_media.py # Makes the README's screenshots and demo video
+├── docs/                # SETUP.md (run and deploy), REFERENCE.md (features, schema, API), screenshots, demo video
 ├── render.yaml          # Render Blueprint: how the live site is built and run
 ├── requirements.txt     # Python dependencies (Gemini SDK, PostgreSQL driver)
 └── .env.example         # Settings template (copy to .env, which is git-ignored)
