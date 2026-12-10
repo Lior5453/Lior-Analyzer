@@ -211,6 +211,10 @@ The site runs on Render's free plan, in Frankfurt next to the Neon database. `re
 
 Every merge into `main` deploys the new version automatically.
 
+**Opening the site to everyone.** The goal is a site that anyone with the link can use: they sign in with their Google account and get their own private portfolio. The site starts invite-only, and opens once the analyst has per-user limits (so visitors can't use up the Gemini key's free quota) and a privacy page are in place. Opening it then takes two switches:
+1. In Render, under **Environment**, add `OPEN_SIGNUPS` = `true` (the service restarts by itself).
+2. In the Google Cloud Console, under **Google Auth Platform** → **Audience**, click **Publish app**, so any Google account can sign in, not only test users.
+
 **How the server behaves on Render:**
 - It listens on all addresses (`0.0.0.0`) on the port Render gives it, and takes its public address from Render (`RENDER_EXTERNAL_URL`).
 - **It refuses to start** without Google sign-in, `DATABASE_URL` and an `https://` address, so the site is never opened without accounts or with data that would be lost on restart.
