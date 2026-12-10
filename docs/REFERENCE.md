@@ -1,6 +1,6 @@
 # Technical reference
 
-Details behind the [README](../README.md): the features in depth, the database schema and the HTTP API.
+Details behind the [README](../README.md): the features in depth and the HTTP API (the database schema is in the README).
 
 ## Features in detail
 
@@ -45,22 +45,6 @@ Details behind the [README](../README.md): the features in depth, the database s
 - Phones: one column, a compact table, and the page never scrolls sideways.
 
 ---
-
-## Database schema
-
-| Table | Columns |
-|-------|---------|
-| `users` | `id` (PK), `google_sub` (Google's account id, unique; `guest:<random>` for guests), `email`, `name`, `created_at`, `last_login_at`, `is_guest` (1 = temporary guest) |
-| `sessions` | `token_hash` (PK, SHA-256 of the cookie token), `user_id` (FK → users), `expires_at` (Unix time) |
-| `portfolios` | `id` (PK), `name`, `created_at`, `user_id` (FK → users, one portfolio per user) |
-| `holdings` | `id` (PK), `portfolio_id` (FK → portfolios), `symbol`, `asset_type` (type code, e.g. `etf`), `quantity`, `unit_price` |
-| `chat_messages` | `id` (PK), `portfolio_id` (FK → portfolios), `role` (`user` \| `assistant`), `content`, `created_at` |
-| `analyst_usage` | `day` (`YYYY-MM-DD`, Pacific time, like Gemini's quota), `user_id`, `is_guest`, `count` - analyst questions per user per day, for the daily limits (kept 7 days; no foreign key, so a deleted guest still counts toward the day's totals) |
-| `schema_version` | `version` - the schema changes already applied |
-
-The same schema is used in SQLite and PostgreSQL (in PostgreSQL, ids are identity columns, numbers are `DOUBLE PRECISION` and dates are `TIMESTAMPTZ`).
-
-Each user's portfolio is created automatically the first time they use the app. Deleting a user deletes their sessions, portfolio, holdings and chat (`ON DELETE CASCADE`). `unit_price` is the last known price in ILS (from Yahoo Finance or entered manually).
 
 ## API
 
