@@ -57,12 +57,12 @@ function holdingName(name, type) {
   return t("cashNames")[name.trim()] ?? t("cashDefaultName");
 }
 
-// Applies the language to the static page: direction, title and every data-i18n element.
+// Applies the language to the static page: direction and every data-i18n element.
+// (The browser tab title stays "Lior Analyzer", from index.html, in both languages.)
 function applyStaticTranslations() {
   const root = document.documentElement;
   root.lang = currentLang;
   root.dir = LANGS[currentLang].dir;
-  document.title = t("pageTitle");
   document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
   // Lists: one <li> per text in the translation's array
   document.querySelectorAll("[data-i18n-list]").forEach((el) => {
