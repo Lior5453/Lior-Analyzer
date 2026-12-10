@@ -49,7 +49,7 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 - **Fast, streamed answers:** the answer appears word by word as Gemini writes it (usually within about a second) instead of after the whole reply is ready. The model runs with **low thinking**, which cut a typical answer from ~12-20 seconds to ~5-10 seconds in testing with similar quality.
 - If the primary model (`gemini-3.5-flash`) is overloaded or doesn't respond within 25 seconds, the server automatically falls back to a backup model (`gemini-3.5-flash-lite`).
 - **Chat history with a smart context window** - see below.
-- **Daily limits:** the analyst runs on the site owner's Gemini key, whose free quota every user shares, so each user gets a number of questions per day: **10** for a signed-in user, **3** for a guest, at most **50** for all guests together, and at most **200** for the whole site (all adjustable, see Settings). The owner has no personal limit. Under the question box the user sees how many questions they have left today; when a limit is reached they get a clear message. A question that gets no answer (the AI service failed or timed out) isn't counted. The limits reset at midnight UTC (02:00 or 03:00 in Israel).
+- **Daily limits:** the analyst runs on the site owner's Gemini key, whose free quota every user shares, so each user gets a number of questions per day: **20** for a signed-in user and **10** for a guest (most visitors are guests looking at the project, so they get a generous share), and at most **200** for the whole site (all adjustable, see Settings; set the site total from your key's daily quota, see below). The owner has no limit at all, so the owner can always demo the analyst. If Gemini's main model runs out of quota, the analyst switches to the lighter model by itself, which has a separate quota. Under the question box the user sees how many questions they have left today; when a limit is reached they get a clear message. A question that gets no answer (the AI service failed or timed out) isn't counted. The limits reset at midnight Pacific time (10:00 or 11:00 in Israel), together with Gemini's own daily quota.
 - ⚠️ The analysis is for educational purposes only and is not investment advice.
 
 ### 🔐 Accounts & sign-in (Google)
@@ -181,10 +181,10 @@ All settings are read from environment variables. Locally, put them in the `.env
 | `PUBLIC_URL` | No | The site's address (default: Render's `RENDER_EXTERNAL_URL` on Render, `http://localhost:<PORT>` locally). Google returns to `PUBLIC_URL/auth/callback`, and cookies are HTTPS-only when it starts with `https://` |
 | `OWNER_EMAIL` | No | Your Google email. On your first sign-in you get the data saved before accounts existed |
 | `ALLOWED_EMAILS` | No | Comma-separated emails allowed to sign in, besides the owner (invite-only) |
-| `ANALYST_DAILY_LIMIT` | No | Analyst questions per signed-in user per day (default `10`) |
-| `GUEST_DAILY_LIMIT` | No | Analyst questions per guest per day (default `3`) |
-| `GUESTS_DAILY_TOTAL` | No | Analyst questions for all guests together per day (default `50`) |
-| `ANALYST_DAILY_TOTAL` | No | Analyst questions for the whole site per day (default `200`). Keep it below your Gemini key's daily quota ([AI Studio](https://aistudio.google.com/rate-limit) shows it) |
+| `ANALYST_DAILY_LIMIT` | No | Analyst questions per signed-in user per day (default `20`) |
+| `GUEST_DAILY_LIMIT` | No | Analyst questions per guest per day (default `10`) |
+| `GUESTS_DAILY_TOTAL` | No | Analyst questions for all guests together per day (default: the same as `ANALYST_DAILY_TOTAL`, i.e. no separate cap for guests) |
+| `ANALYST_DAILY_TOTAL` | No | Analyst questions for the whole site per day (default `200`; the owner isn't limited by it). Set it from your key's daily quota: Google no longer publishes fixed free-tier numbers, and [AI Studio → Rate limit](https://aistudio.google.com/rate-limit) shows your project's requests per day (RPD) for each model. Take the main model's RPD plus the light fallback model's RPD, and leave about 10% for your own use. The quota is per Google Cloud project, not per key |
 | `OPEN_SIGNUPS` | No | `true` = anyone with a Google account can sign in, and guests can enter without signing in. Default: only the owner and `ALLOWED_EMAILS` |
 
 ### Optional: Google sign-in
@@ -256,7 +256,7 @@ Every merge into `main` deploys the new version automatically.
 | `portfolios` | `id` (PK), `name`, `created_at`, `user_id` (FK → users, one portfolio per user) |
 | `holdings` | `id` (PK), `portfolio_id` (FK → portfolios), `symbol`, `asset_type` (type code, e.g. `etf`), `quantity`, `unit_price` |
 | `chat_messages` | `id` (PK), `portfolio_id` (FK → portfolios), `role` (`user` \| `assistant`), `content`, `created_at` |
-| `analyst_usage` | `day` (`YYYY-MM-DD`, UTC), `user_id`, `is_guest`, `count` - analyst questions per user per day, for the daily limits (kept 7 days; no foreign key, so a deleted guest still counts toward the day's totals) |
+| `analyst_usage` | `day` (`YYYY-MM-DD`, Pacific time, like Gemini's quota), `user_id`, `is_guest`, `count` - analyst questions per user per day, for the daily limits (kept 7 days; no foreign key, so a deleted guest still counts toward the day's totals) |
 | `schema_version` | `version` - the schema changes already applied |
 
 The same schema is used in SQLite and PostgreSQL (in PostgreSQL, ids are identity columns, numbers are `DOUBLE PRECISION` and dates are `TIMESTAMPTZ`).

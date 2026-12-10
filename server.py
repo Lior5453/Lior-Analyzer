@@ -804,18 +804,29 @@ def env_int(name, default):
         return default
 
 
-ANALYST_DAILY_LIMIT = env_int("ANALYST_DAILY_LIMIT", 10)    # questions per signed-in user per day
-GUEST_DAILY_LIMIT = env_int("GUEST_DAILY_LIMIT", 3)         # questions per guest per day
-GUESTS_DAILY_TOTAL = env_int("GUESTS_DAILY_TOTAL", 50)      # all guests together, per day
+# The site is mostly visited by guests looking at the project, so guests get a generous share.
+ANALYST_DAILY_LIMIT = env_int("ANALYST_DAILY_LIMIT", 20)    # questions per signed-in user per day
+GUEST_DAILY_LIMIT = env_int("GUEST_DAILY_LIMIT", 10)        # questions per guest per day
 ANALYST_DAILY_TOTAL = env_int("ANALYST_DAILY_TOTAL", 200)   # the whole site, per day (keep below the key's daily quota)
+# All guests together, per day. By default the same as the site total: no separate cap for guests.
+GUESTS_DAILY_TOTAL = env_int("GUESTS_DAILY_TOTAL", ANALYST_DAILY_TOTAL)
 
 
 class QuotaExceeded(Exception):
     """A daily limit was reached; the message is the error code shown to the user."""
 
 
+try:
+    from zoneinfo import ZoneInfo
+    QUOTA_TZ = ZoneInfo("America/Los_Angeles")
+except Exception:  # no time zone data on this machine: Pacific standard time is close enough
+    QUOTA_TZ = datetime.timezone(datetime.timedelta(hours=-8))
+
+
 def today():
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    """The quota day, in Pacific time: Gemini's daily quota resets at midnight Pacific
+    (10:00 or 11:00 in Israel), so the site's daily limits reset together with it."""
+    return datetime.datetime.now(QUOTA_TZ).strftime("%Y-%m-%d")
 
 
 def user_limit(user):
@@ -847,10 +858,10 @@ def reserve_question(user):
             if guests > GUESTS_DAILY_TOTAL:
                 raise QuotaExceeded("quota_guests")
         total = conn.execute("SELECT COALESCE(SUM(count), 0) AS n FROM analyst_usage WHERE day = ?", (day,)).fetchone()["n"]
-        if total > ANALYST_DAILY_TOTAL:
+        if limit is not None and total > ANALYST_DAILY_TOTAL:  # the owner can always ask
             raise QuotaExceeded("quota_site")
         # Old days aren't needed any more
-        conn.execute("DELETE FROM analyst_usage WHERE day < ?", ((datetime.datetime.now(datetime.timezone.utc)
+        conn.execute("DELETE FROM analyst_usage WHERE day < ?", ((datetime.datetime.now(QUOTA_TZ)
                                                                   - datetime.timedelta(days=7)).strftime("%Y-%m-%d"),))
 
 
