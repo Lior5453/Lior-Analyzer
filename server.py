@@ -807,7 +807,9 @@ def env_int(name, default):
 # The site is mostly visited by guests looking at the project, so guests get a generous share.
 ANALYST_DAILY_LIMIT = env_int("ANALYST_DAILY_LIMIT", 20)    # questions per signed-in user per day
 GUEST_DAILY_LIMIT = env_int("GUEST_DAILY_LIMIT", 10)        # questions per guest per day
-ANALYST_DAILY_TOTAL = env_int("ANALYST_DAILY_TOTAL", 200)   # the whole site, per day (keep below the key's daily quota)
+# The whole site, per day (the owner isn't counted against it). Keep it below the light model's
+# daily quota (500 on the free tier), leaving some room for the owner.
+ANALYST_DAILY_TOTAL = env_int("ANALYST_DAILY_TOTAL", 450)
 # All guests together, per day. By default the same as the site total: no separate cap for guests.
 GUESTS_DAILY_TOTAL = env_int("GUESTS_DAILY_TOTAL", ANALYST_DAILY_TOTAL)
 
@@ -910,14 +912,23 @@ def ils_per_unit(currency):
 # ======================================================================
 # Analyst (Google Gemini)
 # ======================================================================
-# The model can be changed via GEMINI_MODEL in the .env file.
-# If the primary model is overloaded or times out, we automatically fall back to the backup model.
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
-FALLBACK_MODEL = "gemini-3.5-flash-lite"
+# Two models, because their free quotas are very different (per Google Cloud project, Dec 2026):
+#   MODEL (Flash):            5 requests a minute, 20 a day   - the best answers, kept for the site owner
+#   LIGHT_MODEL (Flash-Lite): 15 requests a minute, 500 a day - answers everyone else
+# Each one is the other's backup: if the first is overloaded, out of quota or times out, the other answers.
+# Both can be changed in the .env file / Render's environment settings.
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
+LIGHT_MODEL = os.environ.get("GEMINI_LIGHT_MODEL", "gemini-3.5-flash-lite")
+FALLBACK_MODEL = LIGHT_MODEL
 THINKING_LEVEL = os.environ.get("GEMINI_THINKING_LEVEL", "low")
 # Max wait for Gemini to respond (or between two streamed pieces) before falling back to the backup model
 REQUEST_TIMEOUT_MS = 25_000
 RETRYABLE_CODES = {429, 500, 503, 504}
+# On the free tier the main model allows only a few requests per minute. After it answers 429
+# (quota reached), questions go straight to the backup model for a minute, without waiting
+# for another refusal first.
+RATE_LIMIT_COOLDOWN = 60
+_model_blocked_until = {}  # model -> time.monotonic() until which it is skipped
 ANALYST_SYSTEM = """You are an experienced investment analyst helping a private user understand the state of their investment portfolio.
 With every request you receive the current portfolio data (assets, types, values and percentages) and the user's question.
 
@@ -1002,7 +1013,7 @@ def build_contents(question, holdings, context_messages, currency="ILS"):
     return contents
 
 
-def analyze_stream(question, holdings, context_messages, lang="he", currency="ILS"):
+def analyze_stream(question, holdings, context_messages, lang="he", currency="ILS", light=False):
     """Asks Gemini and yields the answer in pieces as they are generated (streaming).
 
     The first piece is fetched before anything is yielded, so a failure of the primary model
@@ -1016,13 +1027,20 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
         # Low thinking: answers 2-3x faster than the default (dynamic) thinking, with similar quality here.
         thinking_config=genai_types.ThinkingConfig(thinking_level=THINKING_LEVEL),
     )
-    models = [MODEL] + ([FALLBACK_MODEL] if FALLBACK_MODEL != MODEL else [])
+    # light=True (everyone but the owner): the light model first, so the main model's small daily
+    # quota stays for the owner; the main model is still the backup when the light one is busy.
+    models = [LIGHT_MODEL, MODEL] if light else [MODEL, LIGHT_MODEL]
+    models = list(dict.fromkeys(models))  # the same model twice -> once
+    resting = [m for m in models[:-1] if _model_blocked_until.get(m, 0) > time.monotonic()]
+    models = [m for m in models if m not in resting]
     for i, model in enumerate(models):
         is_last = i == len(models) - 1
         try:
             chunks = gemini_client().models.generate_content_stream(model=model, contents=contents, config=config)
             first = next((c.text for c in chunks if c.text), None)
         except genai_errors.APIError as e:
+            if e.code == 429:
+                _model_blocked_until[model] = time.monotonic() + RATE_LIMIT_COOLDOWN
             if e.code in RETRYABLE_CODES and not is_last:
                 print(f"[analyst] {model} returned {e.code}, falling back")
                 continue
@@ -1507,7 +1525,8 @@ class Handler(SimpleHTTPRequestHandler):
         # The portfolio and the context window are read from the database (the source of truth).
         holdings = list_holdings(self.user_id)
         context_messages = get_context_window(self.user_id)
-        stream = analyze_stream(question, holdings, context_messages, lang, currency)
+        light = user_limit(user) is not None  # the owner (no limit) gets the main model first
+        stream = analyze_stream(question, holdings, context_messages, lang, currency, light)
         try:
             first = next(stream, None)  # errors before the answer starts get a normal JSON error reply
         except genai_errors.APIError as e:

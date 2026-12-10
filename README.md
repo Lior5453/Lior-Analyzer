@@ -47,9 +47,10 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 - The analyst answers in the **language of your question**, like a normal chat: ask in Hebrew and get a Hebrew answer, ask in English and get an English answer, whatever the site language is. If no question is typed, it answers in the site language.
 - The analyst addresses diversification, risk level, currency exposure and liquidity, and ends with practical recommendations.
 - **Fast, streamed answers:** the answer appears word by word as Gemini writes it (usually within about a second) instead of after the whole reply is ready. The model runs with **low thinking**, which cut a typical answer from ~12-20 seconds to ~5-10 seconds in testing with similar quality.
-- If the primary model (`gemini-3.5-flash`) is overloaded or doesn't respond within 25 seconds, the server automatically falls back to a backup model (`gemini-3.5-flash-lite`).
+- **Two models, because of the free quotas.** On Gemini's free tier the quota is per Google Cloud project, and the two models get very different amounts (as shown in [AI Studio → Rate limit](https://aistudio.google.com/rate-limit), December 2026): **Gemini 3.6 Flash** - 5 requests a minute and only **20 a day**; **Gemini 3.5 Flash-Lite** - 15 a minute and **500 a day**. So visitors (guests and signed-in users) are answered by **Flash-Lite**, and the owner by **Flash**, whose small quota is kept for the owner.
+- Each model is the other's backup: if the first one is overloaded, out of quota, or doesn't respond within 25 seconds, the server asks the other one. After a model answers "quota reached", questions skip it for a minute, so visitors don't wait for another refusal.
 - **Chat history with a smart context window** - see below.
-- **Daily limits:** the analyst runs on the site owner's Gemini key, whose free quota every user shares, so each user gets a number of questions per day: **20** for a signed-in user and **10** for a guest (most visitors are guests looking at the project, so they get a generous share), and at most **200** for the whole site (all adjustable, see Settings; set the site total from your key's daily quota, see below). The owner has no limit at all, so the owner can always demo the analyst. If Gemini's main model runs out of quota, the analyst switches to the lighter model by itself, which has a separate quota. Under the question box the user sees how many questions they have left today; when a limit is reached they get a clear message. A question that gets no answer (the AI service failed or timed out) isn't counted. The limits reset at midnight Pacific time (10:00 or 11:00 in Israel), together with Gemini's own daily quota.
+- **Daily limits:** the analyst runs on the site owner's Gemini key, whose free quota every user shares, so each user gets a number of questions per day: **20** for a signed-in user and **10** for a guest (most visitors are guests looking at the project, so they get a generous share), and at most **450** for the whole site, below Flash-Lite's 500 a day (all adjustable, see Settings). The owner has no limit at all and isn't counted against the site total, so the owner can always demo the analyst. Under the question box the user sees how many questions they have left today; when a limit is reached they get a clear message. A question that gets no answer (the AI service failed or timed out) isn't counted. The limits reset at midnight Pacific time (10:00 or 11:00 in Israel), together with Gemini's own daily quota.
 - ⚠️ The analysis is for educational purposes only and is not investment advice.
 
 ### 🔐 Accounts & sign-in (Google)
@@ -174,7 +175,8 @@ All settings are read from environment variables. Locally, put them in the `.env
 | `DATABASE_URL` | No | PostgreSQL connection string (e.g. Neon). Empty = local SQLite file `data/portfolio.db` |
 | `PORT` | No | The port the server listens on (default `8000`; Render sets it) |
 | `HOST` | No | The address the server listens on: `127.0.0.1` (only this computer) by default, `0.0.0.0` on Render (detected automatically) |
-| `GEMINI_MODEL` | No | The analyst's model (default `gemini-3.5-flash`) |
+| `GEMINI_MODEL` | No | The owner's analyst model (default `gemini-3.6-flash`) |
+| `GEMINI_LIGHT_MODEL` | No | The visitors' analyst model, and the owner's backup (default `gemini-3.5-flash-lite`) |
 | `GEMINI_THINKING_LEVEL` | No | `minimal`, `low` (default), `medium` or `high` |
 | `GOOGLE_CLIENT_ID` | For sign-in | Google OAuth client id. Without it (and the secret) the server runs in local mode, with no sign-in |
 | `GOOGLE_CLIENT_SECRET` | For sign-in | Google OAuth client secret |
@@ -184,7 +186,7 @@ All settings are read from environment variables. Locally, put them in the `.env
 | `ANALYST_DAILY_LIMIT` | No | Analyst questions per signed-in user per day (default `20`) |
 | `GUEST_DAILY_LIMIT` | No | Analyst questions per guest per day (default `10`) |
 | `GUESTS_DAILY_TOTAL` | No | Analyst questions for all guests together per day (default: the same as `ANALYST_DAILY_TOTAL`, i.e. no separate cap for guests) |
-| `ANALYST_DAILY_TOTAL` | No | Analyst questions for the whole site per day (default `200`; the owner isn't limited by it). Set it from your key's daily quota: Google no longer publishes fixed free-tier numbers, and [AI Studio → Rate limit](https://aistudio.google.com/rate-limit) shows your project's requests per day (RPD) for each model. Take the main model's RPD plus the light fallback model's RPD, and leave about 10% for your own use. The quota is per Google Cloud project, not per key |
+| `ANALYST_DAILY_TOTAL` | No | Analyst questions for the whole site per day (default `450`; the owner isn't counted). Keep it a little below the light model's requests per day (RPD): Google no longer publishes fixed free-tier numbers, and [AI Studio → Rate limit](https://aistudio.google.com/rate-limit) shows your project's numbers. The quota is per Google Cloud project, not per key |
 | `OPEN_SIGNUPS` | No | `true` = anyone with a Google account can sign in, and guests can enter without signing in. Default: only the owner and `ALLOWED_EMAILS` |
 
 ### Optional: Google sign-in
