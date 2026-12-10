@@ -179,6 +179,7 @@ def run_checks():
         check("language: preview rebuilt in English", "Portfolio value" in page.inner_text("#lp-preview"))
         page.click(".lang-switch [data-lang=he]")
         check("language: back to Hebrew, right-to-left", page.get_attribute("html", "dir") == "rtl")
+        check("the browser tab title is the site name in both languages", page.title() == "Lior Analyzer")
         check("landing: currency switch hidden on the landing page", not page.is_visible(".currency-switch"))
         check("landing: privacy section in the footer", page.is_visible("#privacy summary"))
 
