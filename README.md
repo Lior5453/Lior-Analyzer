@@ -58,6 +58,7 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 - **Protection against cross-site requests (CSRF):** requests that change data are accepted only from the site's own pages (their `Origin` header must match the site), and sign-in uses a one-time `state` and `nonce` checked on Google's reply.
 - **The owner's existing data:** the portfolio and chat saved before accounts existed go to the owner (`OWNER_EMAIL`) on their first Google sign-in.
 - **Invite-only by default:** only the owner (`OWNER_EMAIL`) and the emails in `ALLOWED_EMAILS` can sign in; others see "invite-only". Setting `OPEN_SIGNUPS=true` lets anyone with a Google account sign in (for when the site goes public).
+- **Guest mode (no sign-in):** when the site is open to everyone (`OPEN_SIGNUPS=true`), the sign-in screen also offers **"Continue as a guest"**. A guest gets a temporary portfolio and chat, with a clear notice on the sign-in screen and a banner in the app: the data is kept only in this browser and is deleted when it closes (at the latest after 24 hours). How it works: the guest's cookie has no expiry date, so the browser deletes it when it closes; the server deletes guests whose session has ended, with all their data, and the guest session lasts at most 24 hours. "Exit and delete" deletes the guest's data right away, and signing in with Google from guest mode deletes the guest data too. Guests aren't offered while the site is invite-only, so they can't get around the invite list.
 - **Local mode:** when Google sign-in isn't configured (no `GOOGLE_CLIENT_ID`), there is no sign-in screen and everything belongs to one built-in local user - the way the app always worked on your own computer.
 
 ### 💾 Database & chat memory (SQLite or PostgreSQL)
@@ -161,7 +162,7 @@ All settings are read from environment variables. Locally, put them in the `.env
 | `PUBLIC_URL` | No | The site's address (default: Render's `RENDER_EXTERNAL_URL` on Render, `http://localhost:<PORT>` locally). Google returns to `PUBLIC_URL/auth/callback`, and cookies are HTTPS-only when it starts with `https://` |
 | `OWNER_EMAIL` | No | Your Google email. On your first sign-in you get the data saved before accounts existed |
 | `ALLOWED_EMAILS` | No | Comma-separated emails allowed to sign in, besides the owner (invite-only) |
-| `OPEN_SIGNUPS` | No | `true` = anyone with a Google account can sign in. Default: only the owner and `ALLOWED_EMAILS` |
+| `OPEN_SIGNUPS` | No | `true` = anyone with a Google account can sign in, and guests can enter without signing in. Default: only the owner and `ALLOWED_EMAILS` |
 
 ### Optional: Google sign-in
 
@@ -212,7 +213,7 @@ The site runs on Render's free plan, in Frankfurt next to the Neon database. `re
 Every merge into `main` deploys the new version automatically.
 
 **Opening the site to everyone.** The goal is a site that anyone with the link can use: they sign in with their Google account and get their own private portfolio. The site starts invite-only, and opens once the analyst has per-user limits (so visitors can't use up the Gemini key's free quota) and a privacy page are in place. Opening it then takes two switches:
-1. In Render, under **Environment**, add `OPEN_SIGNUPS` = `true` (the service restarts by itself).
+1. In Render, under **Environment**, add `OPEN_SIGNUPS` = `true` (the service restarts by itself). This also adds the "Continue as a guest" button.
 2. In the Google Cloud Console, under **Google Auth Platform** → **Audience**, click **Publish app**, so any Google account can sign in, not only test users.
 
 **How the server behaves on Render:**
@@ -228,7 +229,7 @@ Every merge into `main` deploys the new version automatically.
 
 | Table | Columns |
 |-------|---------|
-| `users` | `id` (PK), `google_sub` (Google's account id, unique), `email`, `name`, `created_at`, `last_login_at` |
+| `users` | `id` (PK), `google_sub` (Google's account id, unique; `guest:<random>` for guests), `email`, `name`, `created_at`, `last_login_at`, `is_guest` (1 = temporary guest) |
 | `sessions` | `token_hash` (PK, SHA-256 of the cookie token), `user_id` (FK → users), `expires_at` (Unix time) |
 | `portfolios` | `id` (PK), `name`, `created_at`, `user_id` (FK → users, one portfolio per user) |
 | `holdings` | `id` (PK), `portfolio_id` (FK → portfolios), `symbol`, `asset_type` (type code, e.g. `etf`), `quantity`, `unit_price` |
@@ -247,7 +248,8 @@ Every `/api` endpoint except `/api/status` needs a signed-in user (otherwise `40
 |--------|----------|-------------|
 | `GET` | `/auth/login` | Starts Google sign-in (redirects to Google) |
 | `GET` | `/auth/callback` | Google returns here; starts the session and redirects to `/` (or to `/?auth_error=...`) |
-| `POST` | `/auth/logout` | Sign out |
+| `POST` | `/auth/logout` | Sign out (a guest's data is deleted) |
+| `POST` | `/auth/guest` | Enter as a guest (only with `OPEN_SIGNUPS=true`): a temporary session cookie that ends when the browser closes, at most 24 hours |
 | `GET` | `/healthz` | Health check for the hosting service (`{"ok": true}`, no database access) |
 | `GET` | `/api/me` | The signed-in user (`{"user": {...}, "auth": true}`) |
 | `GET` | `/api/quote?symbol=AAPL` | Live price from Yahoo Finance, converted to ILS, plus the asset class (`instrumentType`). Also used for the USD/ILS rate (`USDILS=X`) |
@@ -260,7 +262,7 @@ Every `/api` endpoint except `/api/status` needs a signed-in user (otherwise `40
 | `POST` | `/api/analyze` | Ask the analyst (`{"question": "...", "lang": "he", "currency": "ILS"}`). The answer is streamed as NDJSON lines: `{"delta": "..."}` pieces, then `{"done": true}` |
 | `GET` | `/api/history?limit=100` | Recent chat messages |
 | `DELETE` | `/api/history` | Clear the chat history |
-| `GET` | `/api/status` | Whether the analyst (API key) and Google sign-in are available |
+| `GET` | `/api/status` | Whether the analyst (API key), Google sign-in and guest entry are available |
 
 ## Project Structure
 

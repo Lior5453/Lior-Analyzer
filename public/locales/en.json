@@ -127,6 +127,14 @@
     "failed": "Sign-in didn't work. Please try again.",
     "cancelled": "Sign-in was cancelled.",
     "not_allowed": "The site is invite-only for now, and this account isn't on the list.",
-    "not_configured": "Sign-in isn't set up on this server yet."
-  }
+    "not_configured": "Sign-in isn't set up on this server yet.",
+    "guests_closed": "Guest entry isn't available right now."
+  },
+  "guestContinue": "Continue as a guest",
+  "guestNote": "No sign-in needed. Your portfolio is kept only in this browser and is deleted when you close it (at the latest after 24 hours).",
+  "guestLabel": "Guest",
+  "guestExit": "Exit and delete",
+  "guestExitConfirm": "Exit guest mode? Your guest portfolio and chat will be deleted.",
+  "guestBanner": "Guest mode: your portfolio is kept only in this browser and is deleted when you close it (at the latest after 24 hours).",
+  "guestBannerSignIn": "Sign in with Google to keep it"
 }

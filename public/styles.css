@@ -324,3 +324,11 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .google-btn svg { width: 20px; height: 20px; background: #fff; border-radius: 50%; padding: 2px; }
 .login-error { color: var(--danger); }
 .login-note { font-size: 0.8rem; }
+
+/* Guest mode */
+.guest-entry { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 12px; }
+.guest-banner {
+  max-width: 1528px; width: calc(100% - 32px); box-sizing: border-box; margin: 0 auto 12px; padding: 10px 16px; border-radius: 8px;
+  background: var(--surface-1); border: 1px solid var(--danger); color: var(--text-primary); font-size: 0.9rem;
+}
+.guest-banner a { color: var(--accent); font-weight: 600; margin-inline-start: 6px; }

@@ -3,7 +3,8 @@
 Serves the site's static files (public/) and adds API endpoints:
   GET    /auth/login               sign in with Google (redirects to Google, which returns to /auth/callback)
   GET    /auth/callback            Google returns here after sign-in; starts a session (cookie)
-  POST   /auth/logout              sign out
+  POST   /auth/logout              sign out (a guest's data is deleted)
+  POST   /auth/guest               enter as a guest: no sign-in, data deleted when the browser closes
   GET    /api/status               whether the analyst (Gemini API key) and Google sign-in are available
   GET    /api/me                   the signed-in user
   GET    /api/quote?symbol=AAPL    current market price (Yahoo Finance) and the price in ILS
@@ -138,10 +139,14 @@ OWNER_EMAIL = os.environ.get("OWNER_EMAIL", "").strip().lower()
 # opened to everyone by mistake.
 ALLOWED_EMAILS = {e.strip().lower() for e in os.environ.get("ALLOWED_EMAILS", "").split(",") if e.strip()}
 OPEN_SIGNUPS = os.environ.get("OPEN_SIGNUPS", "").strip().lower() in ("1", "true", "yes")
+# Guests (no sign-in, temporary data) are allowed only when the site is open to everyone,
+# so they can't get around the invite list.
+GUESTS_ENABLED = AUTH_ENABLED and OPEN_SIGNUPS
 
 SESSION_COOKIE = "session"
 STATE_COOKIE = "oauth_state"
 SESSION_DAYS = 30
+GUEST_HOURS = 24  # a guest's data is deleted when the browser is closed, and at the latest after this
 LOCAL_USER_SUB = "local"  # google_sub of the built-in local-mode user
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -324,6 +329,11 @@ MIGRATIONS = [
             CREATE UNIQUE INDEX idx_portfolios_user ON portfolios(user_id);
         """,
     }),
+    # Guest users: no sign-in, a short session, deleted (with their portfolio and chat) when it ends.
+    (3, {
+        "sqlite": "ALTER TABLE users ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0;",
+        "postgres": "ALTER TABLE users ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0;",
+    }),
 ]
 
 HOLDING_COLUMNS = "id, portfolio_id, symbol, asset_type, quantity, unit_price"
@@ -431,6 +441,7 @@ def init_db():
                 conn.run_script(scripts[DIALECT])
                 conn.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
         migrate_asset_types(conn)
+        delete_expired(conn)
 
 
 def describe_database():
@@ -465,8 +476,10 @@ def save_user(google_sub, email, name):
 def get_user(user_id):
     """Returns the user's public details, or None."""
     with get_connection() as conn:
-        row = conn.execute("SELECT id, email, name FROM users WHERE id = ?", (user_id,)).fetchone()
-    return dict(row) if row else None
+        row = conn.execute("SELECT id, email, name, is_guest FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not row:
+        return None
+    return {**dict(row), "is_guest": bool(row["is_guest"])}
 
 
 def claim_unowned_portfolio(user_id):
@@ -494,15 +507,40 @@ def hash_token(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_session(user_id):
+def create_session(user_id, lifetime=SESSION_DAYS * 86400):
     """Starts a session for the user and returns its token (sent to the browser as a cookie)."""
     token = secrets.token_urlsafe(32)
-    now = int(time.time())
     with get_connection() as conn:
-        conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))  # tidy up expired sessions
+        delete_expired(conn, keep_user_id=user_id)
         conn.execute("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
-                     (hash_token(token), user_id, now + SESSION_DAYS * 86400))
+                     (hash_token(token), user_id, int(time.time()) + lifetime))
     return token
+
+
+def delete_expired(conn, keep_user_id=None):
+    """Deletes expired sessions, and guests who have no live session left (with all their data)."""
+    now = int(time.time())
+    conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
+    conn.execute(
+        "DELETE FROM users WHERE is_guest = 1 AND id <> ? AND NOT EXISTS "
+        "(SELECT 1 FROM sessions s WHERE s.user_id = users.id AND s.expires_at >= ?)",
+        (keep_user_id or 0, now),
+    )
+
+
+def create_guest():
+    """Creates a guest user (no sign-in) and returns their id."""
+    with get_connection() as conn:
+        return conn.execute(
+            "INSERT INTO users (google_sub, email, name, last_login_at, is_guest) VALUES (?, '', '', ?, 1) RETURNING id",
+            (f"guest:{secrets.token_hex(16)}", int(time.time())),
+        ).fetchone()["id"]
+
+
+def delete_guest(user_id):
+    """Deletes a guest user; their sessions, portfolio, holdings and chat go with them (ON DELETE CASCADE)."""
+    with get_connection() as conn:
+        conn.execute("DELETE FROM users WHERE id = ? AND is_guest = 1", (user_id,))
 
 
 def session_user_id(token):
@@ -1043,9 +1081,11 @@ def json_default(value):
 
 
 def make_cookie(name, value, max_age, path="/"):
-    """A Set-Cookie value. HttpOnly: page scripts can't read it. SameSite=Lax: other sites can't send it
+    """A Set-Cookie value (max_age None = until the browser closes). HttpOnly: page scripts can't read it. SameSite=Lax: other sites can't send it
     with their requests (it is still sent when Google redirects back to us). Secure: HTTPS only."""
-    parts = [f"{name}={value}", f"Path={path}", f"Max-Age={max_age}", "HttpOnly", "SameSite=Lax"]
+    parts = [f"{name}={value}", f"Path={path}", "HttpOnly", "SameSite=Lax"]
+    if max_age is not None:  # without Max-Age the browser deletes the cookie when it closes
+        parts.insert(2, f"Max-Age={max_age}")
     if SECURE_COOKIES:
         parts.append("Secure")
     return "; ".join(parts)
@@ -1065,7 +1105,7 @@ if SECURE_COOKIES:  # served over HTTPS: browsers must always use HTTPS for this
     SECURITY_HEADERS.append(("Strict-Transport-Security", "max-age=31536000"))
 
 # Endpoints that work without signing in
-PUBLIC_PATHS = {"/api/status", "/auth/logout"}
+PUBLIC_PATHS = {"/api/status", "/auth/logout", "/auth/guest"}
 
 _local_user_id = None
 _local_user_lock = threading.Lock()
@@ -1132,6 +1172,8 @@ class Handler(SimpleHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/auth/logout":
             return self.handle_api(self.auth_logout, parsed)
+        if parsed.path == "/auth/guest":
+            return self.handle_api(self.auth_guest, parsed)
         self.handle_api(self.api_post, parsed)
 
     def do_PUT(self):
@@ -1169,7 +1211,7 @@ class Handler(SimpleHTTPRequestHandler):
     def api_get(self, parsed):
         path = parsed.path
         if path == "/api/status":
-            return self.send_json(200, {"analyst": has_api_key(), "auth": AUTH_ENABLED})
+            return self.send_json(200, {"analyst": has_api_key(), "auth": AUTH_ENABLED, "guests": GUESTS_ENABLED})
         if path == "/api/me":
             return self.send_json(200, {"user": get_user(self.user_id), "auth": AUTH_ENABLED})
         if path == "/api/portfolio":
@@ -1344,14 +1386,34 @@ class Handler(SimpleHTTPRequestHandler):
         user_id = save_user(google_sub, email, name)
         if OWNER_EMAIL and email == OWNER_EMAIL:
             claim_unowned_portfolio(user_id)
+        self.end_guest_session()  # a guest who signs in with Google leaves the guest data behind
         token = create_session(user_id)
         self.redirect("/", [make_cookie(SESSION_COOKIE, token, SESSION_DAYS * 86400),
                             make_cookie(STATE_COOKIE, "", 0, "/auth/")])
 
     def auth_logout(self, parsed):
-        """POST /auth/logout: ends the session and removes the cookie."""
+        """POST /auth/logout: ends the session and removes the cookie. A guest's data is deleted."""
+        self.end_guest_session()
         delete_session(self.cookies().get(SESSION_COOKIE))
         self.send_json(200, {"ok": True}, cookies=[make_cookie(SESSION_COOKIE, "", 0)])
+
+    def auth_guest(self, parsed):
+        """POST /auth/guest: enter without signing in, with a temporary guest portfolio.
+
+        The cookie has no expiry date, so the browser deletes it when it closes; the server
+        deletes the guest's data when the session ends (at the latest after GUEST_HOURS).
+        """
+        if not GUESTS_ENABLED:
+            return self.send_json(403, {"error": "guests_closed"})
+        self.end_guest_session()
+        token = create_session(create_guest(), lifetime=GUEST_HOURS * 3600)
+        self.send_json(200, {"ok": True}, cookies=[make_cookie(SESSION_COOKIE, token, None)])
+
+    def end_guest_session(self):
+        """If the request's session belongs to a guest, deletes that guest and their data."""
+        user_id = session_user_id(self.cookies().get(SESSION_COOKIE))
+        if user_id is not None:
+            delete_guest(user_id)
 
     def current_user_id(self):
         """The signed-in user's id (or the built-in user in local mode), or None."""

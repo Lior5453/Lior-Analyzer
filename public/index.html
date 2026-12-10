@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Portfolio Analyzer</title>
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=6">
   <!-- Sets the page direction before first paint, so an English page doesn't flash right-to-left -->
-  <script src="preload.js?v=5"></script>
+  <script src="preload.js?v=6"></script>
 </head>
 <body>
   <!-- All visible text comes from public/locales/<lang>.json, filled in by i18n.js (data-i18n attributes) and app.js -->
@@ -88,7 +88,18 @@
       <span data-i18n="signInGoogle"></span>
     </a>
     <p class="login-note" data-i18n="signInNote"></p>
+    <!-- Guest entry: shown only when the server allows guests (the site is open to everyone) -->
+    <div class="guest-entry" id="guest-entry" hidden>
+      <button type="button" class="btn-secondary" id="guest-btn" data-i18n="guestContinue"></button>
+      <p class="login-note" data-i18n="guestNote"></p>
+    </div>
   </section>
+
+  <!-- Shown while using the site as a guest: the data is temporary -->
+  <div class="guest-banner" id="guest-banner" role="status" hidden>
+    <span data-i18n="guestBanner"></span>
+    <a href="/auth/login" data-i18n="guestBannerSignIn"></a>
+  </div>
 
   <main class="layout" id="app" hidden>
     <!-- Part 1: portfolio holdings entry -->
@@ -231,7 +242,7 @@
     </section>
   </main>
 
-  <script src="i18n.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="i18n.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
