@@ -1,6 +1,6 @@
 """Automated check of sign-in, user isolation, guest mode, account deletion and input validation.
 
-Run from the repository folder:  python tests/smoke_test.py  [postgresql://... of a TEST database]
+Run from the repository folder:  python tests/smoke_test.py  [postgresql://... of an empty TEST database]
 Starts the server on port 8765 with a fake Google sign-in (no Google account or API key needed).
 Without an argument it uses a separate SQLite file (data/smoke_test.db), so your real data is untouched.
 """
@@ -125,12 +125,20 @@ check("analyze without key 503", req("POST", "/api/analyze", {"question": "hi"},
 server.google_identity = lambda code, nonce: ("sub-d", "d@x.com", "D")
 d = login("d")
 req("POST", "/api/holdings", {"symbol": "amzn", "asset_type": "stocks", "quantity": 1, "unit_price": 1}, {"session": d})
+d_id = req("GET", "/api/me", cookies={"session": d})[1]["user"]["id"]
+d_portfolio = req("GET", "/api/portfolio", cookies={"session": d})[1]["id"]
+server.save_turn(d_id, "question", "answer")  # a saved chat, without calling Gemini
+d_second = login("d")  # a second signed-in browser of the same account
 check("delete account needs same origin", req("DELETE", "/api/account", cookies={"session": d}, origin=False)[0] == 403)
 s, _, c, _ = req("DELETE", "/api/account", cookies={"session": d})
 check("delete account", s == 200 and c.get("session") == "" and req("GET", "/api/portfolio", cookies={"session": d})[0] == 401)
+check("delete account signs out every browser", req("GET", "/api/portfolio", cookies={"session": d_second})[0] == 401)
 with server.get_connection() as conn:
-    check("deleted account has no data left", conn.execute(
-        "SELECT COUNT(*) AS n FROM users WHERE google_sub = 'sub-d'").fetchone()["n"] == 0)
+    left = {table: conn.execute(f"SELECT COUNT(*) AS n FROM {table} WHERE {column} = ?", (value,)).fetchone()["n"]
+            for table, column, value in [("users", "id", d_id), ("sessions", "user_id", d_id),
+                                         ("portfolios", "id", d_portfolio), ("holdings", "portfolio_id", d_portfolio),
+                                         ("chat_messages", "portfolio_id", d_portfolio)]}
+    check(f"deleted account has no data left {left}", not any(left.values()))
 check("other users untouched", len(req("GET", "/api/portfolio", cookies={"session": a})[1]["holdings"]) >= 1)
 # a negative Content-Length is refused (it would otherwise read until the client closes)
 r = urllib.request.Request(B + "/api/holdings", data=b"", method="POST",
