@@ -1,4 +1,4 @@
-"""Automated check of sign-in, user isolation, guest mode and input validation.
+"""Automated check of sign-in, user isolation, guest mode, account deletion and input validation.
 
 Run from the repository folder:  python tests/smoke_test.py  [postgresql://... of a TEST database]
 Starts the server on port 8765 with a fake Google sign-in (no Google account or API key needed).
@@ -83,7 +83,6 @@ s, _, c, _ = req("POST", "/auth/guest")
 g = c.get("session"); check("guest created", s == 200 and bool(g))
 check("guest cookie has no Max-Age", "Max-Age" not in req("POST", "/auth/guest")[3]["Set-Cookie"])
 me = req("GET", "/api/me", cookies={"session": g})[1]["user"]; check("guest is_guest", me["is_guest"] is True)
-check("guest cookie session-only", True)
 req("POST", "/api/holdings", {"symbol": "msft", "asset_type": "stocks", "quantity": 1, "unit_price": 10}, {"session": g})
 check("guest sees own only", [h["symbol"] for h in req("GET", "/api/portfolio", cookies={"session": g})[1]["holdings"]] == ["MSFT"])
 s, _, c, _ = req("POST", "/auth/logout", cookies={"session": g})
@@ -122,6 +121,25 @@ check("guest cap", req("POST", "/auth/guest")[1].get("error") == "guests_busy")
 check("history ok", req("GET", "/api/history", cookies={"session": a})[0] == 200)
 check("clear history", req("DELETE", "/api/history", cookies={"session": a})[0] == 200)
 check("analyze without key 503", req("POST", "/api/analyze", {"question": "hi"}, {"session": a})[0] == 503)
+# delete account: the user and all their data are gone, and the cookie is cleared
+server.google_identity = lambda code, nonce: ("sub-d", "d@x.com", "D")
+d = login("d")
+req("POST", "/api/holdings", {"symbol": "amzn", "asset_type": "stocks", "quantity": 1, "unit_price": 1}, {"session": d})
+check("delete account needs same origin", req("DELETE", "/api/account", cookies={"session": d}, origin=False)[0] == 403)
+s, _, c, _ = req("DELETE", "/api/account", cookies={"session": d})
+check("delete account", s == 200 and c.get("session") == "" and req("GET", "/api/portfolio", cookies={"session": d})[0] == 401)
+with server.get_connection() as conn:
+    check("deleted account has no data left", conn.execute(
+        "SELECT COUNT(*) AS n FROM users WHERE google_sub = 'sub-d'").fetchone()["n"] == 0)
+check("other users untouched", len(req("GET", "/api/portfolio", cookies={"session": a})[1]["holdings"]) >= 1)
+# a negative Content-Length is refused (it would otherwise read until the client closes)
+r = urllib.request.Request(B + "/api/holdings", data=b"", method="POST",
+                           headers={"Host": "localhost:8765", "Origin": B, "Cookie": f"session={a}", "Content-Length": "-1"})
+try: status = opener.open(r).status
+except urllib.error.HTTPError as e: status = e.code
+check("negative Content-Length 400", status == 400)
+check("security headers: permissions policy", "camera=()" in req("GET", "/")[3]["Permissions-Policy"])
+check("privacy page public", req("GET", "/privacy", origin=False)[0] == 200)
 check("logout", req("POST", "/auth/logout", cookies={"session": a})[0] == 200 and req("GET", "/api/portfolio", cookies={"session": a})[0] == 401)
 print("FAILURES:", fails)
 srv.shutdown()

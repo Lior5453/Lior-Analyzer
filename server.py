@@ -1,4 +1,4 @@
-"""Server for the Portfolio Analyzer web app (runs locally or on a hosting service).
+"""Server for the Portfolio Analyzer web app (hosted on Render; also runs locally for development).
 
 Serves the site's static files (public/) and adds API endpoints:
   GET    /auth/login               sign in with Google (redirects to Google, which returns to /auth/callback)
@@ -14,10 +14,10 @@ Serves the site's static files (public/) and adds API endpoints:
   POST   /api/holdings             add a holding
   PUT    /api/holdings/<id>        update a holding
   DELETE /api/holdings/<id>        delete a holding
-  POST   /api/holdings/import      one-time import of holdings saved by older versions (browser storage)
   POST   /api/analyze              ask the analyst a question (daily limits apply); the answer is streamed back as NDJSON
   GET    /api/history?limit=N      recent chat messages (for display after a page refresh)
   DELETE /api/history              clear the chat history
+  DELETE /api/account              delete the signed-in user's account and all of its data
 
 Every /api endpoint except /api/status needs a signed-in user, and only reads or changes that
 user's own portfolio and chat. With no Google sign-in configured, the server runs in local mode
@@ -72,21 +72,6 @@ ASSET_TYPES = {
     "other": "Other",
 }
 CASH_ASSET_TYPE = "cash"
-
-
-def load_legacy_asset_types():
-    """Maps the Hebrew type names stored by older versions to the type codes.
-
-    The old stored values are exactly the Hebrew labels, so the map is read from the Hebrew
-    translation file instead of being repeated here. Used when the database is opened
-    (see migrate_asset_types) and when old browser-saved holdings are imported.
-    """
-    with open(os.path.join(PUBLIC_DIR, "locales", "he.json"), encoding="utf-8") as f:
-        labels = json.load(f)["assetTypes"]
-    return {label: code for code, label in labels.items()}
-
-
-LEGACY_ASSET_TYPES = load_legacy_asset_types()
 
 # Context window: only the last CONTEXT_TURNS turns are sent to Gemini.
 # One turn = one user message + the assistant's reply. The full history stays in the database.
@@ -157,7 +142,7 @@ PUBLIC_URL = (os.environ.get("PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_UR
               or f"http://localhost:{PORT}").strip().rstrip("/")
 REDIRECT_URI = f"{PUBLIC_URL}/auth/callback"
 SECURE_COOKIES = PUBLIC_URL.startswith("https://")  # cookies are sent only over HTTPS on the real site
-# The site owner's Google email. On their first sign-in they get the portfolio saved before accounts existed.
+# The site owner's Google email: always allowed to sign in, and has no daily analyst limit.
 OWNER_EMAIL = os.environ.get("OWNER_EMAIL", "").strip().lower()
 # Who may sign in: the owner, the emails in ALLOWED_EMAILS (comma-separated), and - only when
 # OPEN_SIGNUPS=true - anyone with a Google account. Closed by default, so the site is never
@@ -328,7 +313,6 @@ MIGRATIONS = [
         """,
     }),
     # User accounts: a users table, sign-in sessions, and an owner for every portfolio.
-    # Portfolios created before this change have no owner (user_id NULL) until the owner signs in.
     # Times in this migration are Unix timestamps (seconds), which both databases handle the same way.
     (2, {
         "sqlite": """
@@ -373,12 +357,12 @@ MIGRATIONS = [
         "sqlite": "ALTER TABLE users ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0;",
         "postgres": "ALTER TABLE users ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0;",
     }),
-    # Analyst questions per user per day (UTC), for the daily limits. No foreign key on purpose:
+    # Analyst questions per user per day, for the daily limits. No foreign key on purpose:
     # a deleted guest's questions still count toward the day's guest and site totals.
     (4, {
         "sqlite": """
             CREATE TABLE analyst_usage (
-                day      TEXT NOT NULL,     -- YYYY-MM-DD (UTC)
+                day      TEXT NOT NULL,     -- YYYY-MM-DD (Pacific time, see today())
                 user_id  INTEGER NOT NULL,
                 is_guest INTEGER NOT NULL DEFAULT 0,
                 count    INTEGER NOT NULL DEFAULT 0,
@@ -387,7 +371,7 @@ MIGRATIONS = [
         """,
         "postgres": """
             CREATE TABLE analyst_usage (
-                day      TEXT NOT NULL,     -- YYYY-MM-DD (UTC)
+                day      TEXT NOT NULL,     -- YYYY-MM-DD (Pacific time, see today())
                 user_id  BIGINT NOT NULL,
                 is_guest INTEGER NOT NULL DEFAULT 0,
                 count    INTEGER NOT NULL DEFAULT 0,
@@ -515,7 +499,7 @@ def get_connection():
 
 
 def init_db():
-    """Applies missing schema changes and upgrades old data."""
+    """Applies missing schema changes and removes expired sessions and guests."""
     if not USE_POSTGRES:
         os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     with get_connection() as conn:
@@ -525,7 +509,6 @@ def init_db():
             if version > current:
                 conn.run_script(scripts[DIALECT])
                 conn.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
-        migrate_asset_types(conn)
         delete_expired(conn)
 
 
@@ -535,14 +518,6 @@ def describe_database():
         return f"SQLite ({os.path.relpath(DB_PATH, HERE)})"
     host = urllib.parse.urlparse(DATABASE_URL).hostname or "?"
     return f"PostgreSQL ({host})"
-
-
-def migrate_asset_types(conn):
-    """Converts asset types saved by older versions (Hebrew names) to the type codes."""
-    conn.executemany(
-        "UPDATE holdings SET asset_type = ? WHERE asset_type = ?",
-        [(code, legacy) for legacy, code in LEGACY_ASSET_TYPES.items()],
-    )
 
 
 # ---------- Users & sessions ----------
@@ -565,26 +540,6 @@ def get_user(user_id):
     if not row:
         return None
     return {**dict(row), "is_guest": bool(row["is_guest"])}
-
-
-def claim_unowned_portfolio(user_id):
-    """Gives the owner the portfolio created before user accounts existed (or in local mode).
-
-    Called when the owner (OWNER_EMAIL) signs in with Google and has no portfolio yet, so the
-    holdings and chat saved so far become theirs instead of staying unreachable.
-    """
-    with get_connection() as conn:
-        if conn.execute("SELECT 1 FROM portfolios WHERE user_id = ?", (user_id,)).fetchone():
-            return False
-        row = conn.execute(
-            "SELECT p.id FROM portfolios p LEFT JOIN users u ON u.id = p.user_id "
-            "WHERE p.user_id IS NULL OR u.google_sub = ? ORDER BY p.id LIMIT 1",
-            (LOCAL_USER_SUB,),
-        ).fetchone()
-        if not row:
-            return False
-        conn.execute("UPDATE portfolios SET user_id = ? WHERE id = ?", (user_id, row["id"]))
-        return True
 
 
 def hash_token(token):
@@ -694,6 +649,16 @@ def session_user_id(token):
     return row["user_id"] if row else None
 
 
+def delete_account(user_id):
+    """Deletes a user and everything they own: sessions, portfolio, holdings and chat (ON DELETE CASCADE).
+
+    The day's analyst question count is kept (it has no foreign key), so deleting an account
+    can't be used to get around the daily limits.
+    """
+    with get_connection() as conn:
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+
+
 def delete_session(token):
     """Ends a session (sign out)."""
     if token:
@@ -703,9 +668,7 @@ def delete_session(token):
 
 def local_user_id():
     """The built-in user of local mode (no Google sign-in configured), created on first use."""
-    user_id = save_user(LOCAL_USER_SUB, OWNER_EMAIL or "local", "")
-    claim_unowned_portfolio(user_id)
-    return user_id
+    return save_user(LOCAL_USER_SUB, OWNER_EMAIL or "local", "")
 
 
 # ---------- Portfolio & holdings ----------
@@ -746,7 +709,6 @@ def validate_holding(data):
     if not isinstance(data, dict):
         raise ValueError("holding must be an object")
     asset_type = str(data.get("asset_type", "")).strip()
-    asset_type = LEGACY_ASSET_TYPES.get(asset_type, asset_type)
     if asset_type not in ASSET_TYPES:
         raise ValueError(f"asset_type must be one of: {', '.join(ASSET_TYPES)}")
     symbol = str(data.get("symbol", "")).strip()[:60]
@@ -799,23 +761,6 @@ def delete_holding(user_id, holding_id):
                             (holding_id, portfolio_id_for(conn, user_id))).rowcount > 0
 
 
-def import_holdings(user_id, items):
-    """Imports holdings into the user's portfolio, only if it is still empty (one-time migration).
-
-    Returns the number of imported holdings.
-    """
-    holdings = [validate_holding(item) for item in items[:MAX_HOLDINGS]]
-    with get_connection() as conn:
-        portfolio_id = portfolio_id_for(conn, user_id)
-        if conn.execute("SELECT 1 FROM holdings WHERE portfolio_id = ? LIMIT 1", (portfolio_id,)).fetchone():
-            return 0
-        conn.executemany(
-            "INSERT INTO holdings (portfolio_id, symbol, asset_type, quantity, unit_price) VALUES (?, ?, ?, ?, ?)",
-            [(portfolio_id, h["symbol"], h["asset_type"], h["quantity"], h["unit_price"]) for h in holdings],
-        )
-    return len(holdings)
-
-
 # ---------- Chat messages ----------
 def get_recent_messages(user_id, limit):
     """Returns the user's last `limit` chat messages, oldest first."""
@@ -855,7 +800,8 @@ def clear_chat_history(user_id):
 
 # ---------- Analyst daily limits ----------
 # The analyst runs on the site owner's Gemini key, whose free quota is shared by every user.
-# The limits keep any one user (or many guests) from using it all up. They reset at midnight UTC.
+# The limits keep any one user (or many guests) from using it all up. They reset at midnight
+# Pacific time, together with Gemini's own daily quota (see today()).
 def env_int(name, default):
     """A whole-number setting from the environment (the default if missing or invalid)."""
     try:
@@ -982,14 +928,10 @@ def ils_per_unit(currency):
 # Both can be changed in the .env file / Render's environment settings.
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
 LIGHT_MODEL = os.environ.get("GEMINI_LIGHT_MODEL", "gemini-3.5-flash-lite")
-FALLBACK_MODEL = LIGHT_MODEL
 THINKING_LEVEL = os.environ.get("GEMINI_THINKING_LEVEL", "low")
 # Max wait for Gemini to respond (or between two streamed pieces) before falling back to the backup model
 REQUEST_TIMEOUT_MS = 25_000
 RETRYABLE_CODES = {429, 500, 503, 504}
-# On the free tier the main model allows only a few requests per minute. After it answers 429
-# (quota reached), questions go straight to the backup model for a minute, without waiting
-# for another refusal first.
 # After a model answers 429 (quota reached), questions skip it: until midnight Pacific time when
 # its daily quota ran out (Gemini resets daily quotas then), or for a minute when it was the
 # per-minute quota. So once Flash's 20 a day are used, visitors go straight to Flash-Lite.
@@ -998,6 +940,7 @@ _model_blocked_until = {}  # model -> time.time() until which it is skipped
 
 
 def block_model(model, error):
+    """Skips a model that answered 429: until its daily quota resets, or for a minute."""
     if "perday" in str(error).lower():  # e.g. quotaId GenerateRequestsPerDayPerProjectPerModel-FreeTier
         now = datetime.datetime.now(QUOTA_TZ)
         midnight = (now + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -1006,6 +949,8 @@ def block_model(model, error):
         until = time.time() + RATE_LIMIT_COOLDOWN
     _model_blocked_until[model] = until
     print(f"[analyst] {model} quota reached, skipped for {round((until - time.time()) / 60)} min")
+
+
 ANALYST_SYSTEM = """You are an experienced investment analyst helping a private user understand the state of their investment portfolio.
 With every request you receive the current portfolio data (assets, types, values and percentages) and the user's question.
 
@@ -1376,6 +1321,9 @@ SECURITY_HEADERS = [
     ("X-Content-Type-Options", "nosniff"),
     ("X-Frame-Options", "DENY"),
     ("Referrer-Policy", "same-origin"),
+    # The site uses no camera, microphone, location or payment features, so no page may ask for them
+    ("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()"),
+    ("Cross-Origin-Opener-Policy", "same-origin"),
 ]
 if SECURE_COOKIES:  # served over HTTPS: browsers must always use HTTPS for this site
     SECURITY_HEADERS.append(("Strict-Transport-Security", "max-age=31536000"))
@@ -1415,6 +1363,9 @@ class Handler(SimpleHTTPRequestHandler):
     # The "Server" header doesn't reveal the Python version (less to go on for an attacker)
     server_version = "PortfolioAnalyzer"
     sys_version = ""
+    # A client that stops sending in the middle of a request is dropped after this many seconds,
+    # so slow or stuck connections can't hold the server's threads forever
+    timeout = 60
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=PUBLIC_DIR, **kwargs)
@@ -1529,15 +1480,6 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError as e:
                 raise BadRequest(str(e))
             return self.send_json(201, holding)
-        if path == "/api/holdings/import":
-            items = self.read_json().get("holdings")
-            if not isinstance(items, list):
-                raise BadRequest("holdings must be a list")
-            try:
-                imported = import_holdings(self.user_id, items)
-            except ValueError as e:
-                raise BadRequest(str(e))
-            return self.send_json(200, {"imported": imported, "portfolio": get_portfolio(self.user_id)})
         self.send_json(404, {"error": "not found"})
 
     def api_put(self, parsed):
@@ -1551,10 +1493,15 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_json(200, holding)
 
     def api_delete(self, parsed):
-        """DELETE endpoints: one holding, or the whole chat history."""
+        """DELETE endpoints: one holding, the whole chat history, or the whole account."""
         if parsed.path == "/api/history":
             clear_chat_history(self.user_id)
             return self.send_json(200, {"ok": True})
+        if parsed.path == "/api/account":
+            if not AUTH_ENABLED:  # local mode has one built-in user and no accounts to delete
+                return self.send_json(404, {"error": "not found"})
+            delete_account(self.user_id)
+            return self.send_json(200, {"ok": True}, cookies=[make_cookie(SESSION_COOKIE, "", 0)])
         holding_id = parse_holding_id(parsed.path)
         if holding_id is None:
             return self.send_json(404, {"error": "not found"})
@@ -1692,8 +1639,6 @@ class Handler(SimpleHTTPRequestHandler):
         if not is_allowed(email):
             raise SignInError("not_allowed")
         user_id = save_user(google_sub, email, name)
-        if OWNER_EMAIL and email == OWNER_EMAIL:
-            claim_unowned_portfolio(user_id)
         # A guest who signs in keeps the guest portfolio and chat, if the account has no data of its own yet
         guest_id = self.guest_user_id()
         if guest_id is not None:
@@ -1778,7 +1723,7 @@ class Handler(SimpleHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", 0))
         except ValueError:
             raise BadRequest("invalid Content-Length")
-        if length > MAX_BODY_BYTES:
+        if length < 0 or length > MAX_BODY_BYTES:  # a negative length would read until the client closes
             raise BadRequest("request body too large")
         try:
             body = json.loads(self.rfile.read(length) or b"{}")
