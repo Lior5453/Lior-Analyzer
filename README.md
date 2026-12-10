@@ -17,9 +17,16 @@ Sign in with Google, or click **"Continue as a guest"** to try it without an acc
 
 </div>
 
-![Lior Analyzer - the dashboard of a signed-in user: summary cards, holdings, allocation chart and an AI analyst answer](docs/screenshot.png)
+![Lior Analyzer - the dashboard of a signed-in user: the info row, the allocation chart, an AI analyst answer, the holdings and the add-asset form](docs/dashboard-final.png)
 
 <p align="center"><b>▶ <a href="docs/demo.mp4">Watch the 50-second demo video</a></b> (the landing page's scroll animations, signing in, the dashboard and the AI analyst)</p>
+
+<details>
+<summary><b>The settings menu</b> (the ⚙ gear: language, currency and account deletion)</summary>
+
+![The dashboard with the settings menu open](docs/dashboard-final-settings-open.png)
+
+</details>
 
 <details>
 <summary><b>The landing page</b> (what a visitor sees before signing in)</summary>
@@ -41,7 +48,8 @@ Lior Analyzer is a full-stack web app for a personal investment portfolio. You e
 - 📊 **Backtest vs. the market:** would today's portfolio have beaten 100% SPY or 100% QQQM over 1 month to 5 years? Uses dividend-adjusted prices and historical exchange rates.
 - 🤖 **AI analyst (Google Gemini):** answers stream in word by word, in the language of the question, and remember the last 10 exchanges.
 - 🔐 **Google sign-in** with a private portfolio per user, a **guest mode** for trying it without an account, and **account deletion** in two clicks.
-- 📋 **Summary cards** at the top of the dashboard: total value, 12-month return vs. the S&P 500, the largest holding and the leading asset type.
+- 📋 **A clear dashboard:** an info row (total value, 12-month return vs. the S&P 500, the largest holding, the leading asset type), then four blocks: the allocation chart and the AI analyst on top, the holdings table and the add-asset form below. Every card lights up under the mouse.
+- ⚙️ **Settings in one place:** a gear in the top bar opens the language, the currency and account deletion; the email and a "Sign out" button sit right next to it.
 - ✨ **An animated landing page** for visitors: the dashboard preview straightens as you scroll, a backtest chart draws itself while you scroll through it, the AI analyst types a sample answer, and an architecture diagram shows data flowing. It uses sample data only, and respects the "reduce motion" setting.
 - 🌐 **Hebrew and English** (RTL and LTR), a dark "neon glass" design, and a responsive layout for phone, tablet and desktop.
 
@@ -89,15 +97,18 @@ The visitor-facing summary is on every screen ("Privacy & security" at the botto
 
 | Area | What the code does |
 |------|--------------------|
-| **Sign-in** | Google OpenID Connect with a one-time `state` (against login CSRF) and `nonce` (against replay); the ID token's issuer, audience, expiry and verified email are checked. No passwords are stored. |
-| **Sessions** | A random 256-bit token in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie. Only its **SHA-256 hash** is stored, so a copy of the database can't be used to sign in. |
-| **Authorization** | Every query is scoped to the signed-in user's portfolio; another user's holding answers `404`. |
-| **CSRF** | `POST` / `PUT` / `DELETE` requests are accepted only when their `Origin` is the site itself. |
-| **Injection & XSS** | Parameterized SQL everywhere; user text is inserted with `textContent`; the analyst's Markdown is rendered after escaping all HTML; a strict **Content-Security-Policy** allows only the site's own scripts. |
-| **HTTP hardening** | HSTS, `frame-ancestors 'none'`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, no server version header, only `public/` is served. |
-| **Abuse limits** | Body size, input types and lengths validated; at most 200 assets per portfolio and 300 live guests; slow connections dropped after 60 s; daily AI quotas. |
-| **Secrets** | Keys and the database URL live only in Render's environment settings (or a git-ignored `.env`), never reach the browser, and database passwords are masked in every log line. The database connection always uses TLS. |
-| **User control** | Delete any asset, clear the chat, or delete the whole account (confirmed by typing `DELETE`); a guest's data is deleted on exit or within 24 hours. |
+| **Sign-in** | Google OpenID Connect (authorization-code flow). A one-time random `state` (against login CSRF) and `nonce` (against replay) are kept in a short-lived cookie and compared in constant time. The ID token is fetched directly from Google over HTTPS with the client secret, and its issuer, audience, expiry, nonce and **verified email** are checked. No passwords are ever stored. |
+| **Who may sign in** | The live site is open to everyone; with `OPEN_SIGNUPS` off, only `OWNER_EMAIL` and the emails in `ALLOWED_EMAILS` can sign in, and guest mode is off. |
+| **Sessions** | A random 256-bit token in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` over HTTPS), valid for 30 days. Only its **SHA-256 hash** is stored, so a copy of the database can't be used to sign in. "Sign out" deletes the session on the server too, and expired sessions are cleaned up automatically. |
+| **Authorization** | Every query is scoped to the signed-in user's own portfolio; asking for another user's holding answers `404`, as if it didn't exist. |
+| **CSRF** | `POST` / `PUT` / `DELETE` requests are accepted only when their `Origin` (or `Referer`) is the site itself, on top of the `SameSite` cookie. |
+| **Injection & XSS** | Parameterized SQL everywhere. User text (asset names, questions) is inserted with `textContent`, and the analyst's Markdown is rendered only after escaping all HTML. |
+| **Browser lockdown** | A strict **Content-Security-Policy**: scripts, styles, fonts, images and connections only from the site itself (`default-src 'self'`, no inline scripts, `object-src 'none'`, `base-uri` and `form-action` limited to the site). No analytics, trackers or outside fonts: the fonts are self-hosted, so visitors' browsers talk to no one else. |
+| **HTTP hardening** | HSTS (one year, over HTTPS), `frame-ancestors 'none'` and `X-Frame-Options: DENY` (no clickjacking), `nosniff`, `Referrer-Policy: same-origin`, a `Permissions-Policy` that turns off camera, microphone, location and payments, `Cross-Origin-Opener-Policy`, `Cache-Control: no-store` on private data, no server version header, and only the `public/` folder is served. |
+| **Abuse limits** | Request bodies up to 200 KB, input types and lengths validated, at most 200 assets per portfolio and 300 guests at once, slow connections dropped after 60 s, and daily AI question limits (per user, per guest and for the whole site). |
+| **Privacy toward the AI** | Only a summary of the portfolio (assets, values, allocation) is sent to Gemini with a question; never the user's name or email. |
+| **Secrets** | API keys and the database URL live only in Render's environment settings (or a git-ignored `.env`), never reach the browser, and database passwords are masked in every log line. The database connection always uses TLS. |
+| **User control** | Delete any asset, clear the chat, or delete the whole account from the ⚙ menu (confirmed by typing `DELETE`; all the user's data is removed with it). A guest's data is deleted on "Exit and delete", or automatically within 24 hours. |
 
 ## Run it locally
 
@@ -119,14 +130,14 @@ python tests/smoke_test.py                        # SQLite, no accounts or keys 
 python tests/smoke_test.py "postgresql://..."     # the same checks against an empty TEST PostgreSQL database
 
 pip install playwright && playwright install chromium
-python tests/ui_test.py                           # clicks through the whole site in a real browser (80 checks)
+python tests/ui_test.py                           # clicks through the whole site in a real browser (90+ checks)
 python tests/ui_test.py --serve                   # only start the test server, to look around at http://localhost:8766
-python tests/capture_media.py                     # remake docs/screenshot.png, docs/landing.png and docs/demo.mp4 (needs ffmpeg)
+python tests/capture_media.py                     # remake the screenshots and docs/demo.mp4 in docs/ (needs ffmpeg)
 ```
 
 The smoke test starts the server with a fake Google sign-in and runs 40+ end-to-end checks: users can't read, change or delete each other's data; CSRF and forged sign-in links are rejected; input validation and security headers; `.env` and server code are never served; the full guest flow (enter, exit, sign in and keep the portfolio, expiry cleanup, guest cap); and account deletion (every row of the user is gone, every browser is signed out, other users are untouched). It ends with `FAILURES: []`.
 
-The UI test runs the real server with fake Google sign-in, fake Yahoo Finance prices and a fake Gemini, then uses a real Chromium to click every button: the landing page's animations and language switch, guest mode, adding / editing / deleting assets (including cash), the summary cards, every chart view and comparison range, the currency switch, the analyst (suggested questions, typed questions, history after reload, clearing), signing in with Google, deleting the account, the privacy page, and no sideways scrolling on a phone or tablet with the real Content-Security-Policy. It fails on any JavaScript error.
+The UI test runs the real server with fake Google sign-in, fake Yahoo Finance prices and a fake Gemini, then uses a real Chromium to click every button: the landing page's animations and language switch, guest mode, the settings menu (opening, closing with Escape or a click outside, language, currency), adding / editing / deleting assets (including cash), the summary cards, every chart view and comparison range, the analyst (suggested questions, typed questions, history after reload, clearing), signing in with Google, deleting the account, the privacy page, and, on a phone and a tablet with the real Content-Security-Policy, no sideways scrolling and a settings menu that fits the screen. It fails on any JavaScript error.
 
 ## Project structure
 
@@ -148,7 +159,7 @@ Lior-Analyzer/
 │   ├── smoke_test.py    # End-to-end security and flow checks (no browser)
 │   ├── ui_test.py       # Clicks through the whole site in a real browser (Playwright)
 │   └── capture_media.py # Makes the README's screenshots and demo video
-├── docs/                # SETUP.md (run and deploy), REFERENCE.md (features, schema, API), screenshots, demo video
+├── docs/                # SETUP.md (run and deploy), REFERENCE.md (features, schema, API), screenshots (dashboard-final*.png, landing.png), demo.mp4
 ├── render.yaml          # Render Blueprint: how the live site is built and run
 ├── requirements.txt     # Python dependencies (Gemini SDK, PostgreSQL driver)
 └── .env.example         # Settings template (copy to .env, which is git-ignored)

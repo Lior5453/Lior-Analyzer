@@ -3,8 +3,9 @@
 Run from the repository folder (needs Playwright, like tests/ui_test.py, and ffmpeg for the video):
     python tests/capture_media.py
 Writes:
-    docs/screenshot.png   the dashboard of a signed-in user, with a sample portfolio and an analyst answer
-    docs/landing.png      the top of the landing page
+    docs/dashboard-final.png                the dashboard of a signed-in user, with a sample portfolio and an analyst answer
+    docs/dashboard-final-settings-open.png  the same, with the settings menu (gear) open
+    docs/landing.png                        the top of the landing page
     docs/demo.mp4         a ~45-second tour: the landing page scrolled top to bottom, then signing in,
                           the dashboard, an analyst answer streaming in, and the market comparison
 
@@ -40,6 +41,14 @@ SAMPLE = [("BTC-USD", "crypto", 1, 241881.53), ("SPY", "etf", 100, 2375.13), ("Q
           ("VTSAX", "mutual_fund", 20, 568.88)]
 
 
+# Smooth scrolling done inside the page (eased), so the video doesn't jump
+GLIDE_JS = """window.glide = (to, ms) => new Promise((done) => {
+        const y0 = scrollY, t0 = performance.now();
+        const step = (now) => { const t = Math.min(1, (now - t0) / ms), e = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+          scrollTo(0, y0 + (to - y0) * e); t < 1 ? requestAnimationFrame(step) : done(); };
+        requestAnimationFrame(step); })"""
+
+
 def sign_in_with_sample(page):
     """Signs in (fake Google) and fills the account with the sample portfolio."""
     page.goto(BASE + "/auth/login")
@@ -68,8 +77,12 @@ def screenshots(browser):
     # A viewport as tall as the page, so the sticky top bar and the fixed background sit where they belong
     height = page.evaluate("document.documentElement.scrollHeight")
     page.set_viewport_size({"width": 1440, "height": height})
+    page.mouse.move(0, 0)
     page.wait_for_timeout(1200)
-    page.screenshot(path=os.path.join(DOCS, "screenshot.png"))
+    page.screenshot(path=os.path.join(DOCS, "dashboard-final.png"))
+    page.click("#settings-btn")
+    page.wait_for_timeout(400)
+    page.screenshot(path=os.path.join(DOCS, "dashboard-final-settings-open.png"))
     # Clean up for the video: a fresh account
     page.request.delete(BASE + "/api/account", headers={"Origin": BASE})
     ctx.close()
@@ -100,12 +113,7 @@ def video(browser):
     cdp.on("Page.screencastFrame", on_frame)
     page.goto(BASE + "/")
     page.wait_for_selector("body.is-landing")
-    # Smooth scrolling done inside the page (eased), so the video doesn't jump
-    page.evaluate("""window.glide = (to, ms) => new Promise((done) => {
-        const y0 = scrollY, t0 = performance.now();
-        const step = (now) => { const t = Math.min(1, (now - t0) / ms), e = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-          scrollTo(0, y0 + (to - y0) * e); t < 1 ? requestAnimationFrame(step) : done(); };
-        requestAnimationFrame(step); })""")
+    page.evaluate(GLIDE_JS)
     glide = lambda to, ms: page.evaluate("([to, ms]) => glide(to, ms)", [to, ms])
     top = lambda sel: page.evaluate(f"document.querySelector('{sel}').getBoundingClientRect().top + scrollY")
     cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 90, "maxWidth": 1440, "maxHeight": 900, "everyNthFrame": 1})
@@ -133,6 +141,7 @@ def video(browser):
     # Sign in, with the sample portfolio already in the account
     sign_in_with_sample(page)
     page.goto(BASE + "/")
+    page.evaluate(GLIDE_JS)  # a new page: set up the smooth scroll again
     page.wait_for_selector("#holdings-table tbody tr")
     page.wait_for_timeout(2500)
     page.click("#chips .chip >> nth=2")
@@ -143,6 +152,19 @@ def video(browser):
     box = page.locator("#compare-svg").bounding_box()
     page.mouse.move(box["x"] + 40, box["y"] + box["height"] / 2)
     page.mouse.move(box["x"] + box["width"] - 70, box["y"] + box["height"] / 2, steps=40)
+    page.wait_for_timeout(1200)
+    # The settings menu: language, currency, account
+    gear = page.locator("#settings-btn").bounding_box()
+    page.mouse.move(gear["x"] + gear["width"] / 2, gear["y"] + gear["height"] / 2, steps=25)
+    page.click("#settings-btn")
+    page.wait_for_timeout(900)
+    page.click(".currency-switch [data-currency=USD]")
+    page.wait_for_timeout(1500)
+    page.click(".currency-switch [data-currency=ILS]")
+    page.wait_for_timeout(700)
+    page.click("#settings-btn")
+    # Down to the holdings and the add-asset form
+    glide(top(".holdings-card") - 120, 1800)
     page.wait_for_timeout(1500)
     cdp.send("Page.stopScreencast")
     page.request.delete(BASE + "/api/account", headers={"Origin": BASE})
@@ -168,4 +190,4 @@ if __name__ == "__main__":
         video(browser)
         browser.close()
     srv.shutdown()
-    print("Wrote docs/screenshot.png, docs/landing.png and docs/demo.mp4")
+    print("Wrote docs/dashboard-final.png, docs/dashboard-final-settings-open.png, docs/landing.png and docs/demo.mp4")

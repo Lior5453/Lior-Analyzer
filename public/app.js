@@ -70,6 +70,8 @@ if (authError) history.replaceState(null, "", location.pathname);
 function setMode(mode) {
   document.body.classList.toggle("is-landing", mode === "landing");
   document.body.classList.toggle("is-app", mode === "app");
+  placeLangSwitch(mode);
+  if (mode !== "app") closeSettings();
   document.dispatchEvent(new CustomEvent("modechange", { detail: mode }));
 }
 
@@ -98,15 +100,21 @@ function showApp(me) {
   setMode("app");
   $("#user-box").hidden = !(me.auth && me.user);
   $("#guest-banner").hidden = !isGuest;
-  $("#delete-account").hidden = !(me.auth && me.user && !isGuest);
+  $("#settings-account").hidden = !(me.auth && me.user && !isGuest);
   updateQuota(me.quota);
-  if (me.user && !isGuest) $("#user-email").textContent = me.user.email;
+  if (me.user && !isGuest) {
+    $("#user-email").textContent = me.user.email;
+    $("#user-avatar").textContent = (me.user.name || me.user.email || "?").trim().charAt(0).toUpperCase();
+  }
   updateUserBox();
 }
 
 function updateUserBox() {
   if ($("#user-box").hidden) return;
-  if (isGuest) $("#user-email").textContent = t("guestLabel");
+  if (isGuest) {
+    $("#user-email").textContent = t("guestLabel");
+    $("#user-avatar").textContent = "👤";
+  }
   $("#logout-btn").textContent = t(isGuest ? "guestExit" : "signOut");
 }
 
@@ -118,6 +126,41 @@ async function showGuestEntry() {
     document.querySelectorAll("[data-guest]").forEach((btn) => { btn.hidden = !guests; });
   } catch {}
 }
+
+// ---------- Settings menu (the gear in the dashboard's top bar) ----------
+// The landing page shows the language switch in the top bar; the dashboard keeps it, with the
+// currency switch and account deletion, in the settings menu. The same element is moved between
+// the two places, so its click handlers (i18n.js and below) keep working.
+const settingsBtn = $("#settings-btn");
+const settingsMenu = $("#settings-menu");
+
+function placeLangSwitch(mode) {
+  const target = mode === "app" ? $("#settings-lang-slot") : $(".header-controls");
+  const langSwitch = $(".lang-switch");
+  if (langSwitch.parentElement !== target) target.append(langSwitch);
+}
+
+function openSettings() {
+  settingsMenu.hidden = false;
+  settingsBtn.setAttribute("aria-expanded", "true");
+}
+
+function closeSettings() {
+  settingsMenu.hidden = true;
+  settingsBtn.setAttribute("aria-expanded", "false");
+}
+
+settingsBtn.addEventListener("click", () => (settingsMenu.hidden ? openSettings() : closeSettings()));
+// Closes on a click outside the menu, and on Escape (focus goes back to the gear)
+document.addEventListener("click", (e) => {
+  if (!settingsMenu.hidden && !e.target.closest(".settings")) closeSettings();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !settingsMenu.hidden) {
+    closeSettings();
+    settingsBtn.focus();
+  }
+});
 
 $("#logout-btn").addEventListener("click", async () => {
   if (isGuest && !confirm(t("guestExitConfirm"))) return;
@@ -132,6 +175,7 @@ const deleteDialog = $("#delete-dialog");
 const deleteInput = $("#delete-confirm-input");
 
 $("#delete-account").addEventListener("click", () => {
+  closeSettings();
   deleteInput.value = "";
   $("#delete-submit").disabled = true;
   $("#delete-error").hidden = true;
@@ -340,7 +384,9 @@ function startEdit(id) {
   form.amount.value = +toDisplay(h.quantity * h.price).toFixed(2);
   updateSubmitLabel();
   $("#cancel-edit").hidden = false;
-  form.name.focus();
+  // The form is in its own card (below the table on a phone): bring it into view first
+  form.closest(".card").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
+  form.name.focus({ preventScroll: true });
 }
 
 // Deletes a holding on the server and redraws

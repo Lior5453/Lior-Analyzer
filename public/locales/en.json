@@ -145,7 +145,6 @@
   "analystPrivacy": "Your question and a summary of your portfolio are sent to Google Gemini to produce the answer. Don't type personal details such as ID or account numbers.",
   "privacyTitle": "Privacy & security: what is saved and who can see it",
   "privacyPolicyLink": "Full privacy policy",
-  "deleteAccount": "Delete account",
   "deleteAccountConfirm": "Your account, portfolio and chat will be deleted permanently. This can't be undone.",
   "deleteAccountTitle": "Delete your account?",
   "deleteAccountTypeLabel": "To confirm, type DELETE:",
@@ -161,7 +160,7 @@
     "Security: the sign-in cookie can't be read by page scripts and only its hash is stored, requests that change data are accepted only from this site's own pages, and the site runs only its own scripts (Content-Security-Policy). Keys and passwords stay on the server, never in your browser.",
     "Cookies: one sign-in cookie. No ads, no tracking, no analytics.",
     "Guests: a guest portfolio stays in one browser until it is closed, and is deleted when you choose \"Exit and delete\", or automatically within 24 hours. If you then sign in with Google to an account that is still empty, the guest portfolio moves to it.",
-    "Deleting your data: you can delete assets and clear the chat at any time, and delete your whole account with \"Delete account\" next to \"Sign out\" at the top. Your account, portfolio and chat are deleted immediately and permanently (a guest's data is deleted with \"Exit and delete\")."
+    "Deleting your data: you can delete assets and clear the chat at any time, and delete your whole account from the settings menu (the ⚙ gear next to \"Sign out\" at the top). Your account, portfolio and chat are deleted immediately and permanently (a guest's data is deleted with \"Exit and delete\")."
   ],
   "brandTagline": "AI-powered portfolio analyzer",
   "navDashboard": "Dashboard",
@@ -280,5 +279,9 @@
   "kpiTopShare": "{0} of the portfolio",
   "kpiTypes": "Top asset type",
   "analystBadge": "Gemini · live streaming",
-  "liveData": "Live prices · Yahoo Finance"
+  "liveData": "Live prices · Yahoo Finance",
+  "settings": "Settings",
+  "accountSection": "Account",
+  "deleteAccountLong": "Delete my account and all data",
+  "addTip": "Add any Yahoo Finance symbol: US stocks (AAPL), Tel Aviv stocks (TEVA.TA), ETFs, crypto (BTC-USD), or cash. The price and asset type fill in automatically."
 }

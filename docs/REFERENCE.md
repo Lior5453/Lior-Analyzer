@@ -31,11 +31,11 @@ Details behind the [README](../README.md): the features in depth, the database s
 ### 🔐 Accounts, guests and sign-in
 - **Google sign-in:** each user gets a private portfolio and chat. Only name, email and Google account id are kept.
 - **Guest mode:** "Continue as a guest" gives a temporary portfolio linked to one browser. It stays in that browser until it is closed, and is deleted on "Exit and delete", or automatically within 24 hours. Signing in with Google from guest mode keeps the guest portfolio if the account is still empty.
-- **Delete account:** next to "Sign out", a signed-in user can delete the account and all its data at any time. A dialog asks them to type `DELETE` first, so it can't happen by accident.
+- **Delete account:** in the ⚙ settings menu (next to "Sign out"), a signed-in user can delete the account and all its data at any time. A dialog asks them to type `DELETE` first, so it can't happen by accident.
 - **Open or invite-only:** the live site is open to everyone (`OPEN_SIGNUPS=true`). Without it, only `OWNER_EMAIL` and `ALLOWED_EMAILS` can sign in, and guests aren't offered.
 
 ### 🌐 Hebrew / English, ₪ / $
-- One click switches the whole site between Hebrew (RTL) and English (LTR): text, number and date formats, chart labels. All text lives in `public/locales/he.json` and `en.json`.
+- One click (in the top bar of the landing page, or in the dashboard's ⚙ menu) switches the whole site between Hebrew (RTL) and English (LTR): text, number and date formats, chart labels. All text lives in `public/locales/he.json` and `en.json`.
 - A ₪ / $ switch shows every amount in shekels or dollars with the live USD/ILS rate; amounts are entered in the selected currency and stored in shekels.
 - Both choices are remembered in the browser.
 
@@ -44,12 +44,14 @@ Details behind the [README](../README.md): the features in depth, the database s
 - The look is a dark "neon glass" design: glass cards with a light that follows the cursor, gradient text, and self-hosted fonts (Heebo, Space Grotesk, JetBrains Mono in `public/fonts/`, because the Content-Security-Policy allows no outside fonts). The site has one, dark, theme.
 - Every animation is off when the system asks to **reduce motion**. In local development mode (no Google sign-in configured) the landing page is skipped and the dashboard opens directly.
 
-### 📋 Summary cards
-- Four cards at the top of the dashboard: the portfolio's total value (counting up), its **12-month return** next to the S&P 500's (from the same backtest as the Compare view, shared through one cache), the largest holding and the leading asset type, each with its share of the portfolio.
+### 📋 Dashboard layout and settings
+- **Info row:** four cards at the top of the dashboard: the portfolio's total value (counting up), its **12-month return** next to the S&P 500's (from the same backtest as the Compare view, shared through one cache), the largest holding and the leading asset type, each with its share of the portfolio.
+- **Four blocks** under it: the allocation chart (donut with its legend, or the Compare view) next to the AI analyst, and under them the holdings table next to the add-asset form. Blocks in the same row are the same height; every card lights up under the mouse.
+- **Top bar:** the signed-in user's initial and email with a visible **Sign out** button (a guest sees "Guest" and **Exit and delete**), and a **⚙ settings** button. The settings menu holds the language, the currency and, for a Google account, **Delete my account and all data**. It closes on a second click, a click outside or Escape. On the landing page the language switch stays in the top bar; app.js moves the same element into the menu when the dashboard opens.
 
 ### 📱 Responsive layout
-- Wide screens (1180px and up): the summary cards across the top, holdings on one side, the chart and the analyst on the other.
-- Tablets and phones: one column (cards, holdings, chart, analyst), a compact table, and the page never scrolls sideways (checked by `tests/ui_test.py` at 390px and 820px).
+- Wide screens (1180px and up): the info row across the top, then the four blocks in two columns.
+- Tablets and phones: one column (info row, chart, analyst, holdings, add-asset), a compact table, a settings menu that spans the screen width, and the page never scrolls sideways (checked by `tests/ui_test.py` at 390px and 820px).
 
 ---
 
