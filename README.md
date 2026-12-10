@@ -240,6 +240,8 @@ Every merge into `main` deploys the new version automatically.
 
 **Invite-only instead:** in Render, under **Environment**, set `OPEN_SIGNUPS` to `false` and list the invited emails in `ALLOWED_EMAILS` (comma-separated). Guests are then not offered.
 
+**If the deploy fails:** open the service in Render → **Logs**. The server prints a clear reason when it refuses to start: a missing setting (it lists which), or a database it can't reach (check `DATABASE_URL`). Values pasted with surrounding quotes, or Neon's `psql '...'` snippet instead of the bare connection string, are accepted: the server cleans them up. Database passwords are hidden in the logs.
+
 **How the server behaves on Render:**
 - It listens on all addresses (`0.0.0.0`) on the port Render gives it, and takes its public address from Render (`RENDER_EXTERNAL_URL`).
 - **It refuses to start** without Google sign-in, `DATABASE_URL` and an `https://` address, so the site is never opened without accounts or with data that would be lost on restart.

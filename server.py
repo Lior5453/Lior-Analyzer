@@ -34,8 +34,10 @@ import hmac
 import http.cookies
 import itertools
 import json
+import logging
 import math
 import os
+import re
 import secrets
 import signal
 import sqlite3
@@ -109,6 +111,27 @@ def load_env_file():
 
 
 load_env_file()
+
+
+def clean_env_values():
+    """Forgives the common copy-paste mistakes in hosting settings (e.g. Render's Environment page):
+    surrounding quotes or spaces, copied from a .env file, and Neon's "psql '...'" snippet
+    instead of the bare connection string."""
+    for key in ("GEMINI_API_KEY", "DATABASE_URL", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET",
+                "OWNER_EMAIL", "ALLOWED_EMAILS", "OPEN_SIGNUPS", "PUBLIC_URL", "GEMINI_MODEL", "GEMINI_LIGHT_MODEL"):
+        value = os.environ.get(key)
+        if value is None:
+            continue
+        cleaned = value.strip()
+        if key == "DATABASE_URL" and cleaned.startswith("psql "):
+            cleaned = cleaned[5:].strip()
+        while len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in "\"'":
+            cleaned = cleaned[1:-1].strip()
+        if cleaned != value:
+            os.environ[key] = cleaned
+
+
+clean_env_values()
 
 PORT = int(os.environ.get("PORT", 8000))
 # On your computer the server listens only to the computer itself (127.0.0.1). On Render (which sets
@@ -362,6 +385,25 @@ MIGRATIONS = [
 ]
 
 HOLDING_COLUMNS = "id, portfolio_id, symbol, asset_type, quantity, unit_price"
+
+
+def hide_passwords(text):
+    """Removes database passwords from a message before it is logged: the password in
+    postgresql://user:PASSWORD@host, and in password=... connection options."""
+    text = re.sub(r"(://[^:/@\s\"']*:)[^@\s\"']+@", r"\1***@", str(text))
+    return re.sub(r"(password\s*=\s*)\S+", r"\1***", text, flags=re.IGNORECASE)
+
+
+class _HidePasswords(logging.Filter):
+    """Cleans the connection pool's log lines (e.g. "error connecting in 'pool-1': ..."),
+    which can quote the whole connection string."""
+    def filter(self, record):
+        record.msg = hide_passwords(record.getMessage())
+        record.args = ()
+        return True
+
+
+logging.getLogger("psycopg.pool").addFilter(_HidePasswords())
 
 if USE_POSTGRES:
     import psycopg
@@ -1752,8 +1794,9 @@ if __name__ == "__main__":
         init_db()
     except DB_ERRORS as e:
         # A clear message instead of a long traceback, e.g. for a mistyped DATABASE_URL
-        raise SystemExit(f"Could not open the database {describe_database()}: {e}\n"
-                         "Check DATABASE_URL in your .env file (or remove it to use the local SQLite file).")
+        raise SystemExit(f"Could not open the database {describe_database()}: {hide_passwords(e)}\n"
+                         "Check DATABASE_URL in your .env file, or in Render's Environment settings "
+                         "(or remove it to use the local SQLite file).")
     print(f"Database: {describe_database()}")
     print("Sign-in: Google" if AUTH_ENABLED else "Sign-in: off (local mode - one user, no sign-in)")
     print(f"Serving on {PUBLIC_URL}" + (f" (listening on {HOST}:{PORT})" if IS_PUBLIC else ""))
