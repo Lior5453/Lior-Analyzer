@@ -343,3 +343,12 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .privacy summary { cursor: pointer; color: var(--text-primary); font-weight: 600; }
 .privacy ul { margin: 8px 0 0; padding-inline-start: 20px; line-height: 1.6; }
 .privacy li + li { margin-top: 4px; }
+.privacy a { color: var(--accent); }
+
+/* The privacy policy page (privacy.html) */
+.policy { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; line-height: 1.7; color: var(--text-primary); }
+.policy h1 { font-size: 1.5rem; margin: 16px 0 4px; }
+.policy h2 { font-size: 1.1rem; margin: 24px 0 6px; }
+.policy a { color: var(--accent); }
+.policy-date, .policy-nav { color: var(--text-muted); font-size: 0.9rem; }
+.policy hr { border: none; border-top: 1px solid var(--border, #444); margin: 40px 0; }
