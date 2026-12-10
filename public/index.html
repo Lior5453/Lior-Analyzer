@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lior Analyzer</title>
-  <link rel="stylesheet" href="styles.css?v=11">
+  <link rel="stylesheet" href="styles.css?v=12">
   <!-- Sets the page direction before first paint, so an English page doesn't flash right-to-left -->
-  <script src="preload.js?v=11"></script>
+  <script src="preload.js?v=12"></script>
 </head>
 <body>
   <!-- All visible text comes from public/locales/<lang>.json, filled in by i18n.js (data-i18n attributes) and app.js -->
@@ -21,6 +21,8 @@
     <div class="user-box" id="user-box" hidden>
       <span class="user-email" id="user-email" dir="ltr"></span>
       <button type="button" class="btn-secondary" id="logout-btn" data-i18n="signOut"></button>
+      <!-- Shown only to a signed-in Google user (a guest's "Exit and delete" already deletes everything) -->
+      <button type="button" class="btn-secondary btn-danger" id="delete-account" data-i18n="deleteAccount" hidden></button>
     </div>
 
     <!-- Language switcher (Hebrew / English) -->
@@ -251,14 +253,25 @@
       <summary data-i18n="privacyTitle"></summary>
       <ul data-i18n-list="privacyItems"></ul>
       <p><a href="/privacy" data-i18n="privacyPolicyLink"></a></p>
-      <!-- Shown only to a signed-in Google user (guests use "Exit and delete") -->
-      <p id="delete-account-row" hidden>
-        <button type="button" class="icon-btn delete" id="delete-account" data-i18n="deleteAccount"></button>
-      </p>
     </details>
   </footer>
 
-  <script src="i18n.js?v=11"></script>
-  <script src="app.js?v=11"></script>
+  <!-- Delete account: a second confirmation, where the user must type DELETE -->
+  <dialog class="card confirm-dialog" id="delete-dialog" aria-labelledby="delete-title">
+    <form method="dialog" id="delete-form">
+      <h2 id="delete-title" data-i18n="deleteAccountTitle"></h2>
+      <p data-i18n="deleteAccountConfirm"></p>
+      <label for="delete-confirm-input" data-i18n="deleteAccountTypeLabel"></label>
+      <input type="text" id="delete-confirm-input" autocomplete="off" spellcheck="false" dir="ltr">
+      <p class="login-error" id="delete-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn-secondary" id="delete-cancel" data-i18n="cancel"></button>
+        <button type="submit" class="btn-primary btn-danger-solid" id="delete-submit" data-i18n="deleteAccountForever" disabled></button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="i18n.js?v=12"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>

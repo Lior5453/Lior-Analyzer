@@ -94,7 +94,7 @@ Security was designed in from the start, and the visitor-facing summary is shown
 | **Data in transit & at rest** | HTTPS only; the database connection always uses TLS (`sslmode=require` is added if missing); Neon encrypts data on disk. |
 | **Secrets** | `GEMINI_API_KEY`, `DATABASE_URL` and `GOOGLE_CLIENT_SECRET` live only in Render's environment settings (or a local `.env` that is git-ignored). They never reach the browser, and database passwords are removed from every log line. |
 | **Least exposure** | Only the `public/` folder is served (no directory listings); server code and config return `404`. Errors shown to users are short codes, and logs leave out query strings (sign-in codes). |
-| **Your data, your choice** | Users can delete holdings, clear the chat, or **delete their whole account** (all data, immediately) from the "Privacy & security" section. Guest data is deleted on exit or within a day. |
+| **Your data, your choice** | Users can delete holdings, clear the chat, or **delete their whole account** (all data, immediately) with "Delete account" next to "Sign out", confirmed by typing `DELETE`. Guest data is deleted on exit or within a day. |
 
 ---
 
@@ -127,7 +127,7 @@ Security was designed in from the start, and the visitor-facing summary is shown
 ### 🔐 Accounts, guests and sign-in
 - **Google sign-in:** each user gets a private portfolio and chat. Only name, email and Google account id are kept.
 - **Guest mode:** "Continue as a guest" gives a temporary portfolio linked to one browser. It is deleted on "Exit and delete", or within a day after the browser closes. Signing in with Google from guest mode keeps the guest portfolio if the account is still empty.
-- **Delete my account:** a signed-in user can delete the account and all its data at any time.
+- **Delete account:** next to "Sign out", a signed-in user can delete the account and all its data at any time. A dialog asks them to type `DELETE` first, so it can't happen by accident.
 - **Open or invite-only:** the live site is open to everyone (`OPEN_SIGNUPS=true`). Without it, only `OWNER_EMAIL` and `ALLOWED_EMAILS` can sign in, and guests aren't offered.
 
 ### 🌐 Hebrew / English, ₪ / $
