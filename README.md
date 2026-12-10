@@ -64,6 +64,17 @@ flowchart LR
 | **AI** | **Google Gemini** via `google-genai`: `gemini-3.6-flash` with `gemini-3.5-flash-lite` as fallback | Streaming answers, low "thinking" level for speed, automatic fallback between models |
 | **Market data** | Yahoo Finance chart API | Live prices, exchange rates and dividend-adjusted history |
 
+### How the server runs in production
+
+1. **Deploy:** every merge into `main` on GitHub triggers a new deploy on Render. Render installs `requirements.txt` and starts `python -u server.py`, as described in [`render.yaml`](render.yaml).
+2. **Settings:** secrets (Gemini key, database URL, Google client) come from Render's environment settings, never from the repository. The server **refuses to start** if Google sign-in, the database or an `https://` address is missing, so the public site can never run without accounts or with data that would be lost.
+3. **Startup:** the server applies any new database migrations (numbered, each applied once), cleans up expired sessions and guests, and listens on the port Render gives it.
+4. **Serving:** a threaded Python HTTP server answers each request: static files from `public/`, sign-in under `/auth/`, and the JSON API under `/api/`. Render's health check calls `/healthz`, which never touches the database.
+5. **Database:** a small connection pool to Neon PostgreSQL (TLS only). Idle connections close after 2 minutes, so Neon can sleep and save free compute hours, and every connection is checked before use, so the server recovers by itself when Neon wakes up.
+6. **Shutting down:** on each deploy Render sends `SIGTERM`; the server exits cleanly and closes its database connections.
+
+> **Local development mode:** with no settings at all, the same code also runs on a laptop for development (one built-in user, a local SQLite file, no sign-in). It is never used on the live site, which requires the production settings above. See [Run it yourself](#run-it-yourself).
+
 ---
 
 ## Security
