@@ -19,21 +19,7 @@ Sign in with Google, or click **"Continue as a guest"** to try it without an acc
 
 ![Lior Analyzer - the dashboard of a signed-in user: the info row, the allocation chart, an AI analyst answer, the holdings and the add-asset form](docs/dashboard-final.png)
 
-<p align="center"><b>▶ <a href="docs/demo.mp4">Watch the 50-second demo video</a></b> (the landing page's scroll animations, signing in, the dashboard and the AI analyst)</p>
-
-<details>
-<summary><b>The settings menu</b> (the ⚙ gear: language, currency and account deletion)</summary>
-
-![The dashboard with the settings menu open](docs/dashboard-final-settings-open.png)
-
-</details>
-
-<details>
-<summary><b>The landing page</b> (what a visitor sees before signing in)</summary>
-
-![Lior Analyzer landing page: a dark neon hero with a tilting dashboard preview](docs/landing.png)
-
-</details>
+<p align="center"><b>▶ <a href="docs/demo.mp4">Watch the 1-minute demo video</a></b> (the landing page's scroll animations, signing in, the dashboard, the AI analyst and the settings menu)</p>
 
 > **Note:** the site runs on Render's free plan, so after 15 minutes without visitors it goes to sleep. The first visit after that takes about a minute to load; after that it is fast.
 
@@ -132,7 +118,7 @@ python tests/smoke_test.py "postgresql://..."     # the same checks against an e
 pip install playwright && playwright install chromium
 python tests/ui_test.py                           # clicks through the whole site in a real browser (90+ checks)
 python tests/ui_test.py --serve                   # only start the test server, to look around at http://localhost:8766
-python tests/capture_media.py                     # remake the screenshots and docs/demo.mp4 in docs/ (needs ffmpeg)
+python tests/capture_media.py                     # remake the dashboard screenshots and docs/demo.mp4 (needs ffmpeg)
 ```
 
 The smoke test starts the server with a fake Google sign-in and runs 40+ end-to-end checks: users can't read, change or delete each other's data; CSRF and forged sign-in links are rejected; input validation and security headers; `.env` and server code are never served; the full guest flow (enter, exit, sign in and keep the portfolio, expiry cleanup, guest cap); and account deletion (every row of the user is gone, every browser is signed out, other users are untouched). It ends with `FAILURES: []`.
@@ -159,7 +145,7 @@ Lior-Analyzer/
 │   ├── smoke_test.py    # End-to-end security and flow checks (no browser)
 │   ├── ui_test.py       # Clicks through the whole site in a real browser (Playwright)
 │   └── capture_media.py # Makes the README's screenshots and demo video
-├── docs/                # SETUP.md (run and deploy), REFERENCE.md (features, schema, API), screenshots (dashboard-final*.png, landing.png), demo.mp4
+├── docs/                # SETUP.md (run and deploy), REFERENCE.md (features, schema, API), dashboard screenshots (dashboard-final.png, dashboard-final-settings-open.png), demo.mp4
 ├── render.yaml          # Render Blueprint: how the live site is built and run
 ├── requirements.txt     # Python dependencies (Gemini SDK, PostgreSQL driver)
 └── .env.example         # Settings template (copy to .env, which is git-ignored)

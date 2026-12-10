@@ -5,7 +5,6 @@ Run from the repository folder (needs Playwright, like tests/ui_test.py, and ffm
 Writes:
     docs/dashboard-final.png                the dashboard of a signed-in user, with a sample portfolio and an analyst answer
     docs/dashboard-final-settings-open.png  the same, with the settings menu (gear) open
-    docs/landing.png                        the top of the landing page
     docs/demo.mp4         a ~45-second tour: the landing page scrolled top to bottom, then signing in,
                           the dashboard, an analyst answer streaming in, and the market comparison
 
@@ -62,11 +61,6 @@ def sign_in_with_sample(page):
 def screenshots(browser):
     ctx = browser.new_context(viewport={"width": 1440, "height": 900}, bypass_csp=True)
     page = ctx.new_page()
-    # The landing page
-    page.goto(BASE + "/")
-    page.wait_for_selector("body.is-landing")
-    page.wait_for_timeout(3200)
-    page.screenshot(path=os.path.join(DOCS, "landing.png"))
     # The dashboard, with an answer from the analyst
     sign_in_with_sample(page)
     page.reload()
@@ -190,4 +184,4 @@ if __name__ == "__main__":
         video(browser)
         browser.close()
     srv.shutdown()
-    print("Wrote docs/dashboard-final.png, docs/dashboard-final-settings-open.png, docs/landing.png and docs/demo.mp4")
+    print("Wrote docs/dashboard-final.png, docs/dashboard-final-settings-open.png and docs/demo.mp4")
