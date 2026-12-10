@@ -1,0 +1,12 @@
+flowchart LR
+    U["Browser<br/>HTML · CSS · vanilla JS<br/>Hebrew / English"] -- "HTTPS (JSON + streamed NDJSON)" --> S
+
+    subgraph Render["Render · Frankfurt (free web service)"]
+        S["Python server<br/>server.py<br/>static files · REST API · sessions"]
+    end
+
+    S -- "TLS · connection pool" --> DB[("Neon PostgreSQL<br/>Frankfurt")]
+    S -- "OAuth 2.0 / OpenID Connect" --> G["Google Sign-In"]
+    S -- "streamed answers" --> AI["Google Gemini<br/>3.6 Flash → 3.5 Flash-Lite"]
+    S -- "prices & history" --> Y["Yahoo Finance"]
+    GH["GitHub (main)"] -- "auto-deploy on merge" --> Render

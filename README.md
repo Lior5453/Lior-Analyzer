@@ -36,20 +36,9 @@ Lior Analyzer is a full-stack web app for a personal investment portfolio. You e
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    U["Browser<br/>HTML · CSS · vanilla JS<br/>Hebrew / English"] -- "HTTPS (JSON + streamed NDJSON)" --> S
+![Architecture: the browser talks to a Python server on Render, which uses Neon PostgreSQL, Google Sign-In, Google Gemini and Yahoo Finance; GitHub deploys to Render on every merge](docs/architecture.png)
 
-    subgraph Render["Render · Frankfurt (free web service)"]
-        S["Python server<br/>server.py<br/>static files · REST API · sessions"]
-    end
-
-    S -- "TLS · connection pool" --> DB[("Neon PostgreSQL<br/>Frankfurt")]
-    S -- "OAuth 2.0 / OpenID Connect" --> G["Google Sign-In"]
-    S -- "streamed answers" --> AI["Google Gemini<br/>3.6 Flash → 3.5 Flash-Lite"]
-    S -- "prices & history" --> Y["Yahoo Finance"]
-    GH["GitHub (main)"] -- "auto-deploy on merge" --> Render
-```
+<sub>Diagram source: [docs/architecture.mmd](docs/architecture.mmd) (Mermaid).</sub>
 
 **How a request flows:** the browser loads static files from `public/` and calls the JSON API. The server checks the session cookie, reads or changes **only that user's** rows in PostgreSQL, and fetches market data from Yahoo Finance (cached). For the analyst it builds a summary of the portfolio plus the last 10 conversation turns, sends them to Gemini, and streams the answer back to the browser as it is written.
 
@@ -124,7 +113,7 @@ Lior-Analyzer/
 │   ├── privacy.html     # Public privacy policy (served at /privacy)
 │   └── locales/         # en.json and he.json: every user-facing string
 ├── tests/smoke_test.py  # End-to-end security and flow checks
-├── docs/                # SETUP.md (run and deploy), REFERENCE.md (features, schema, API), screenshot
+├── docs/                # SETUP.md (run and deploy), REFERENCE.md (features, schema, API), architecture diagram, screenshot
 ├── render.yaml          # Render Blueprint: how the live site is built and run
 ├── requirements.txt     # Python dependencies (Gemini SDK, PostgreSQL driver)
 └── .env.example         # Settings template (copy to .env, which is git-ignored)
