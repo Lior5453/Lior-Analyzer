@@ -90,6 +90,7 @@ LEGACY_ASSET_TYPES = load_legacy_asset_types()
 CONTEXT_TURNS = 10
 HISTORY_DISPLAY_LIMIT = 100  # default number of messages returned to the UI
 MAX_BODY_BYTES = 200_000
+MAX_HOLDINGS = 200  # per portfolio
 DEFAULT_QUESTION = "Give me a general analysis of my portfolio and what you would recommend doing with it."
 
 
@@ -147,6 +148,8 @@ SESSION_COOKIE = "session"
 STATE_COOKIE = "oauth_state"
 SESSION_DAYS = 30
 GUEST_HOURS = 24  # a guest's data is deleted when the browser is closed, and at the latest after this
+MAX_LIVE_GUESTS = 300  # at most this many guests at once, so guest entry can't fill the database
+CLEANUP_SECONDS = 3600  # expired sessions and guests are deleted at most once an hour (during a visit)
 LOCAL_USER_SUB = "local"  # google_sub of the built-in local-mode user
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -559,6 +562,62 @@ def create_guest():
         ).fetchone()["id"]
 
 
+def count_live_guests():
+    """How many guests currently have a live session."""
+    with get_connection() as conn:
+        return conn.execute(
+            "SELECT COUNT(DISTINCT s.user_id) AS n FROM sessions s JOIN users u ON u.id = s.user_id "
+            "WHERE u.is_guest = 1 AND s.expires_at >= ?", (int(time.time()),)
+        ).fetchone()["n"]
+
+
+def adopt_guest_portfolio(guest_id, user_id):
+    """Moves a guest's portfolio and chat to the account they just signed in with.
+
+    Only when that account's own portfolio is still empty (no holdings, no chat), so signing in
+    never overwrites saved data. Returns True if the guest's data was moved.
+    """
+    with get_connection() as conn:
+        guest = conn.execute(
+            "SELECT p.id FROM portfolios p JOIN users u ON u.id = p.user_id WHERE u.id = ? AND u.is_guest = 1",
+            (guest_id,),
+        ).fetchone()
+        if not guest:
+            return False
+        own = conn.execute("SELECT id FROM portfolios WHERE user_id = ?", (user_id,)).fetchone()
+        if own:
+            if conn.execute(
+                "SELECT 1 AS x FROM holdings WHERE portfolio_id = ? "
+                "UNION ALL SELECT 1 AS x FROM chat_messages WHERE portfolio_id = ? LIMIT 1",
+                (own["id"], own["id"]),
+            ).fetchone():
+                return False
+            conn.execute("DELETE FROM portfolios WHERE id = ?", (own["id"],))
+        conn.execute("UPDATE portfolios SET user_id = ? WHERE id = ?", (user_id, guest["id"]))
+        return True
+
+
+_last_cleanup = 0.0
+_cleanup_lock = threading.Lock()
+
+
+def cleanup_if_due():
+    """Deletes expired sessions and guests, at most once every CLEANUP_SECONDS.
+
+    Runs during a visit (not on a timer), so an idle site never wakes the database up.
+    """
+    global _last_cleanup
+    with _cleanup_lock:
+        if time.time() - _last_cleanup < CLEANUP_SECONDS:
+            return
+        _last_cleanup = time.time()
+    try:
+        with get_connection() as conn:
+            delete_expired(conn)
+    except DB_ERRORS as e:
+        print(f"[db] cleanup failed: {type(e).__name__}: {e}")
+
+
 def delete_guest(user_id):
     """Deletes a guest user; their sessions, portfolio, holdings and chat go with them (ON DELETE CASCADE)."""
     with get_connection() as conn:
@@ -651,6 +710,9 @@ def create_holding(user_id, fields):
     """Adds a holding to the user's portfolio and returns the new row."""
     with get_connection() as conn:
         portfolio_id = portfolio_id_for(conn, user_id)
+        count = conn.execute("SELECT COUNT(*) AS n FROM holdings WHERE portfolio_id = ?", (portfolio_id,)).fetchone()["n"]
+        if count >= MAX_HOLDINGS:
+            raise ValueError(f"a portfolio can hold at most {MAX_HOLDINGS} assets")
         return dict(conn.execute(
             "INSERT INTO holdings (portfolio_id, symbol, asset_type, quantity, unit_price) VALUES (?, ?, ?, ?, ?) "
             f"RETURNING {HOLDING_COLUMNS}",
@@ -682,7 +744,7 @@ def import_holdings(user_id, items):
 
     Returns the number of imported holdings.
     """
-    holdings = [validate_holding(item) for item in items[:200]]
+    holdings = [validate_holding(item) for item in items[:MAX_HOLDINGS]]
     with get_connection() as conn:
         portfolio_id = portfolio_id_for(conn, user_id)
         if conn.execute("SELECT 1 FROM holdings WHERE portfolio_id = ? LIMIT 1", (portfolio_id,)).fetchone():
@@ -973,6 +1035,7 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
 # ======================================================================
 YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{}"
 CACHE_SECONDS = 60
+CACHE_MAX_ENTRIES = 2000  # the price caches are emptied when they grow past this, so memory stays small
 _cache = {}  # symbol -> (time, data)
 
 # Some exchanges quote prices in a currency's minor unit: code -> (main currency, units per main unit)
@@ -994,7 +1057,7 @@ def normalize_currency(code):
 
 def fetch_chart(symbol, params=None, timeout=10):
     """Calls Yahoo's chart API and returns the first result, or None if the symbol is unknown."""
-    url = YAHOO_URL.format(urllib.parse.quote(symbol))
+    url = YAHOO_URL.format(urllib.parse.quote(symbol, safe=""))  # "/" too, so a symbol can't change the path
     if params:
         url += "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -1018,6 +1081,8 @@ def fetch_meta(symbol):
     meta = chart["meta"] if chart else None
     if meta and meta.get("regularMarketPrice") is None:
         meta = None
+    if len(_cache) >= CACHE_MAX_ENTRIES:
+        _cache.clear()
     _cache[symbol] = (now, meta)
     return meta
 
@@ -1082,6 +1147,8 @@ def fetch_history(symbol, range_key):
                 "prices": [p for _, p in points],
                 "currency": currency,
             }
+    if len(_history_cache) >= CACHE_MAX_ENTRIES:
+        _history_cache.clear()
     _history_cache[cache_key] = (now, data)
     return data
 
@@ -1229,16 +1296,20 @@ class BadRequest(Exception):
 def parse_holding_id(path):
     """Returns the id from /api/holdings/<id>, or None if the path does not match."""
     prefix = "/api/holdings/"
-    if path.startswith(prefix) and path[len(prefix):].isdigit():
+    rest = path[len(prefix):]
+    if path.startswith(prefix) and rest.isascii() and rest.isdigit():
         return int(path[len(prefix):])
     return None
 
 
 class Handler(SimpleHTTPRequestHandler):
+    """Handles every request: static files from public/, sign-in under /auth/, and the JSON API under /api/."""
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=PUBLIC_DIR, **kwargs)
 
     def end_headers(self):
+        """Adds the caching rule and the security headers to every response."""
         # Static files: the browser must check for a newer version on every load (a cheap 304 if unchanged),
         # so after an update it never runs an old app.js against the new server.
         # (API and sign-in replies set their own Cache-Control.)
@@ -1311,6 +1382,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json(500, {"error": "internal_error"})
 
     def api_get(self, parsed):
+        """GET endpoints (reading data)."""
         path = parsed.path
         if path == "/api/status":
             return self.send_json(200, {"analyst": has_api_key(), "auth": AUTH_ENABLED, "guests": GUESTS_ENABLED})
@@ -1333,11 +1405,15 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_json(404, {"error": "not found"})
 
     def api_post(self, parsed):
+        """POST endpoints (adding data and asking the analyst)."""
         path = parsed.path
         if path == "/api/analyze":
             return self.handle_analyze()
         if path == "/api/holdings":
-            holding = create_holding(self.user_id, self.read_holding())
+            try:
+                holding = create_holding(self.user_id, self.read_holding())
+            except ValueError as e:
+                raise BadRequest(str(e))
             return self.send_json(201, holding)
         if path == "/api/holdings/import":
             items = self.read_json().get("holdings")
@@ -1351,6 +1427,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_json(404, {"error": "not found"})
 
     def api_put(self, parsed):
+        """PUT /api/holdings/<id>: update one of the user's holdings."""
         holding_id = parse_holding_id(parsed.path)
         if holding_id is None:
             return self.send_json(404, {"error": "not found"})
@@ -1360,6 +1437,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_json(200, holding)
 
     def api_delete(self, parsed):
+        """DELETE endpoints: one holding, or the whole chat history."""
         if parsed.path == "/api/history":
             clear_chat_history(self.user_id)
             return self.send_json(200, {"ok": True})
@@ -1372,9 +1450,10 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---------- Handlers ----------
     def handle_quote(self, parsed):
+        """GET /api/quote?symbol=...: the live price from Yahoo Finance."""
         symbol = urllib.parse.parse_qs(parsed.query).get("symbol", [""])[0].strip().upper()
-        if not symbol:
-            raise BadRequest("missing symbol")
+        if not symbol or len(symbol) > 30:
+            raise BadRequest("symbol must be 1-30 characters")
         try:
             data = quote(symbol)
         except Exception as e:  # network / data source error
@@ -1385,6 +1464,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_json(200, data)
 
     def handle_compare(self, parsed):
+        """GET /api/compare: the user's portfolio vs. the benchmarks over a time range."""
         params = urllib.parse.parse_qs(parsed.query)
         range_key = params.get("range", ["1y"])[0]
         currency = parse_currency(params.get("currency", ["ILS"])[0])
@@ -1401,6 +1481,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_json(200, data)
 
     def handle_analyze(self):
+        """POST /api/analyze: asks Gemini about the user's portfolio and streams the answer back."""
         if not has_api_key():
             return self.send_json(503, {"error": "no_api_key"})
         body = self.read_json()
@@ -1498,7 +1579,11 @@ class Handler(SimpleHTTPRequestHandler):
         user_id = save_user(google_sub, email, name)
         if OWNER_EMAIL and email == OWNER_EMAIL:
             claim_unowned_portfolio(user_id)
-        self.end_guest_session()  # a guest who signs in with Google leaves the guest data behind
+        # A guest who signs in keeps the guest portfolio and chat, if the account has no data of its own yet
+        guest_id = self.guest_user_id()
+        if guest_id is not None:
+            adopt_guest_portfolio(guest_id, user_id)
+            delete_guest(guest_id)
         token = create_session(user_id)
         self.redirect("/", [make_cookie(SESSION_COOKIE, token, SESSION_DAYS * 86400),
                             make_cookie(STATE_COOKIE, "", 0, "/auth/")])
@@ -1518,19 +1603,29 @@ class Handler(SimpleHTTPRequestHandler):
         if not GUESTS_ENABLED:
             return self.send_json(403, {"error": "guests_closed"})
         self.end_guest_session()
+        delete_session(self.cookies().get(SESSION_COOKIE))  # a signed-in user who enters as a guest is signed out
+        if count_live_guests() >= MAX_LIVE_GUESTS:
+            return self.send_json(503, {"error": "guests_busy"})
         token = create_session(create_guest(), lifetime=GUEST_HOURS * 3600)
         self.send_json(200, {"ok": True}, cookies=[make_cookie(SESSION_COOKIE, token, None)])
 
+    def guest_user_id(self):
+        """The guest's user id if the request's session belongs to a guest, otherwise None."""
+        user_id = session_user_id(self.cookies().get(SESSION_COOKIE))
+        user = get_user(user_id) if user_id is not None else None
+        return user_id if user and user["is_guest"] else None
+
     def end_guest_session(self):
         """If the request's session belongs to a guest, deletes that guest and their data."""
-        user_id = session_user_id(self.cookies().get(SESSION_COOKIE))
-        if user_id is not None:
-            delete_guest(user_id)
+        guest_id = self.guest_user_id()
+        if guest_id is not None:
+            delete_guest(guest_id)
 
     def current_user_id(self):
         """The signed-in user's id (or the built-in user in local mode), or None."""
         if not AUTH_ENABLED:
             return local_mode_user_id()
+        cleanup_if_due()
         return session_user_id(self.cookies().get(SESSION_COOKIE))
 
     def cookies(self):

@@ -126,6 +126,7 @@ function readLegacyHoldings() {
   catch { return []; }
 }
 
+// Loads the signed-in user's portfolio from the server and draws the table and chart
 async function loadPortfolio() {
   try {
     let portfolio = await api("GET", "/api/portfolio");
@@ -187,6 +188,7 @@ const quoteStatus = $("#quote-status");
 let quoteTimer = null;
 let quoteSeq = 0; // ignore stale responses if the user kept typing
 
+// Shows a short message under the symbol field (kind: "", "ok" or "error")
 function setQuoteStatus(text, kind = "") {
   quoteStatus.textContent = text;
   quoteStatus.className = "quote-status" + (kind ? " " + kind : "");
@@ -230,6 +232,8 @@ form.type.addEventListener("change", () => {
   applyTypeMode();
 });
 
+// Looks up the typed symbol's live price and fills in the price and asset type.
+// quoteSeq makes sure only the answer to the latest lookup is used.
 async function lookupPrice() {
   const symbol = form.name.value.trim();
   const seq = ++quoteSeq;
@@ -269,6 +273,7 @@ form.price.addEventListener("input", () => form.price.classList.remove("auto-fil
 
 const updateSubmitLabel = () => { $("#submit-btn").textContent = t(state.editingId ? "saveChanges" : "addToPortfolio"); };
 
+// Clears the form and leaves edit mode
 function resetForm() {
   form.reset();
   clearTimeout(quoteTimer);
@@ -283,6 +288,7 @@ function resetForm() {
   applyTypeMode();
 }
 
+// Fills the form with a holding, so it can be edited and saved
 function startEdit(id) {
   const h = state.holdings.find((x) => x.id === id);
   if (!h) return;
@@ -299,6 +305,7 @@ function startEdit(id) {
   form.name.focus();
 }
 
+// Deletes a holding on the server and redraws
 async function remove(id) {
   try {
     await api("DELETE", `/api/holdings/${id}`);
@@ -344,6 +351,7 @@ function sliceLabel(s) {
   return h ? holdingName(h.name, h.type) : s.label;
 }
 
+// The chart color of a holding's slice (grouped holdings use the "Other" color)
 function colorForHolding(h, list) {
   const k = h[state.groupBy];
   const s = list.find((x) => x.label === k);
@@ -358,6 +366,7 @@ function render() {
   if (!$("#compare").hidden) loadComparison(); // holdings changed while the comparison is open
 }
 
+// Draws the holdings table. Names come from the user, so they are set with textContent (never as HTML).
 function renderTable() {
   const sum = total();
   const list = slices();
@@ -404,6 +413,7 @@ function arcPath(a0, a1) {
   return `M${x0},${y0} A${R_OUT},${R_OUT} 0 ${large} 1 ${x1},${y1} L${x2},${y2} A${R_IN},${R_IN} 0 ${large} 0 ${x3},${y3} Z`;
 }
 
+// Draws the allocation donut chart and its legend
 function renderChart() {
   const list = slices();
   const sum = total();
@@ -516,6 +526,7 @@ const fullDate = (t) => new Date(t * 1000).toLocaleDateString(locale(), { day: "
 // Cached data is reused only while the holdings stay the same
 const holdingsKey = () => JSON.stringify(state.holdings.map((h) => [h.name, h.quantity, h.price]));
 
+// Loads and draws the portfolio vs. SPY / QQQM comparison for the selected range
 async function loadComparison() {
   const range = compareState.range;
   const seq = ++compareState.seq;
@@ -658,6 +669,7 @@ function compareHover(evt) {
   compareTooltip.classList.toggle("flip", px < box.width / 2);
 }
 
+// Hides the comparison crosshair and tooltip when the cursor leaves the chart
 function compareLeave() {
   compareTooltip.hidden = true;
   const cross = $("#cmp-cross");
@@ -723,6 +735,7 @@ let contextTurns = 10;
 
 const questionLine = (question) => `${t("youAsked")} ${escapeHtml(question || t("generalAnalysis"))}`;
 
+// HTML of one question and its answer. Both are escaped: the answer goes through renderMarkdown.
 function exchangeHtml(question, answer) {
   return `<div class="q" data-question="${escapeHtml(question || "")}">${questionLine(question)}</div>` + renderMarkdown(answer);
 }
@@ -740,6 +753,7 @@ function updateQuota(next) {
   }
 }
 
+// Updates the line above the chat that says how many exchanges the analyst remembers
 function updateHistoryHead() {
   $("#history-head").hidden = turnCount === 0;
   $("#history-count").textContent =
@@ -771,6 +785,7 @@ function clearTransient() {
   threadEl.querySelectorAll(".answer.error").forEach((el) => el.remove());
 }
 
+// Loads the saved chat from the server (shown after a page refresh)
 async function loadHistory() {
   try {
     const data = await api("GET", "/api/history");
@@ -783,6 +798,7 @@ async function loadHistory() {
   } catch {}
 }
 
+// Sends a question to the analyst and shows the answer as it streams in (NDJSON lines)
 async function askAnalyst(question) {
   askBtn.disabled = true;
   clearTransient();
@@ -905,6 +921,7 @@ async function loadUsdRate() {
   state.usdIls = q.priceILS;
 }
 
+// Switches the display currency (ILS / USD) and redraws everything
 async function setCurrency(currency) {
   if (currency === state.currency) return;
   if (currency === "USD") {

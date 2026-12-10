@@ -336,3 +336,10 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Analyst daily limit */
 .quota-note { margin: 6px 0 0; font-size: 0.8rem; color: var(--text-secondary); }
 .quota-note.empty { color: var(--danger); }
+
+/* Privacy & security (page footer) */
+.page-footer { max-width: 1528px; width: calc(100% - 32px); box-sizing: border-box; margin: 8px auto 24px; }
+.privacy { font-size: 0.85rem; color: var(--text-muted); }
+.privacy summary { cursor: pointer; color: var(--text-primary); font-weight: 600; }
+.privacy ul { margin: 8px 0 0; padding-inline-start: 20px; line-height: 1.6; }
+.privacy li + li { margin-top: 4px; }

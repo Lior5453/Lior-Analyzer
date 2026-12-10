@@ -3,7 +3,7 @@
 // loads them and looks text up. Static page text uses data-i18n attributes in index.html;
 // app.js uses t() for text it builds at runtime.
 const LANG_STORAGE_KEY = "portfolio-lang";
-const LOCALES_VERSION = 7; // bump when a translation file changes, so browsers load the new one
+const LOCALES_VERSION = 8; // bump when a translation file changes, so browsers load the new one
 // Each language's text direction and number/date locale
 const LANGS = {
   he: { dir: "rtl", locale: "he-IL" },
@@ -64,6 +64,10 @@ function applyStaticTranslations() {
   root.dir = LANGS[currentLang].dir;
   document.title = t("pageTitle");
   document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  // Lists: one <li> per text in the translation's array
+  document.querySelectorAll("[data-i18n-list]").forEach((el) => {
+    el.replaceChildren(...t(el.dataset.i18nList).map((text) => Object.assign(document.createElement("li"), { textContent: text })));
+  });
   document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
   document.querySelectorAll("[data-i18n-aria]").forEach((el) => { el.setAttribute("aria-label", t(el.dataset.i18nAria)); });
   // Asset-type options keep their stored code as the value and show a translated label
