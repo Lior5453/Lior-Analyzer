@@ -1,4 +1,4 @@
-// Portfolio Analyzer - client-side logic: holdings form and table, allocation chart,
+// Lior Analyzer - client-side logic: holdings form and table, allocation chart,
 // performance comparison, display currency and the analyst chat.
 // Holdings and chat history are stored on the server (in the signed-in user's private portfolio)
 // and loaded through the /api endpoints. Until the user signs in, only the sign-in screen is shown.

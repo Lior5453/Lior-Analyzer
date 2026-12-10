@@ -1,4 +1,4 @@
-"""Server for the Portfolio Analyzer web app (hosted on Render; also runs locally for development).
+"""Server for the Lior Analyzer web app (hosted on Render; also runs locally for development).
 
 Serves the site's static files (public/) and adds API endpoints:
   GET    /auth/login               sign in with Google (redirects to Google, which returns to /auth/callback)
@@ -1361,7 +1361,7 @@ class Handler(SimpleHTTPRequestHandler):
     """Handles every request: static files from public/, sign-in under /auth/, and the JSON API under /api/."""
 
     # The "Server" header doesn't reveal the Python version (less to go on for an attacker)
-    server_version = "PortfolioAnalyzer"
+    server_version = "LiorAnalyzer"
     sys_version = ""
     # A client that stops sending in the middle of a request is dropped after this many seconds,
     # so slow or stuck connections can't hold the server's threads forever
