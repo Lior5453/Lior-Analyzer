@@ -72,22 +72,6 @@ flowchart LR
 - **One codebase, two databases.** PostgreSQL (Neon) in production and SQLite for local development, behind a small adapter, with numbered schema migrations applied once on startup. The connection pool closes idle connections so Neon can sleep and save free compute hours.
 - **Safe to deploy.** The server refuses to start publicly without sign-in, a database and an HTTPS address, so the live site can never run without accounts or with data that would be lost on restart. Every merge into `main` deploys automatically to Render.
 
-## Database schema
-
-| Table | Columns |
-|-------|---------|
-| `users` | `id` (PK), `google_sub` (Google's account id, unique; `guest:<random>` for guests), `email`, `name`, `created_at`, `last_login_at`, `is_guest` (1 = temporary guest) |
-| `sessions` | `token_hash` (PK, SHA-256 of the cookie token), `user_id` (FK → users), `expires_at` (Unix time) |
-| `portfolios` | `id` (PK), `name`, `created_at`, `user_id` (FK → users, one portfolio per user) |
-| `holdings` | `id` (PK), `portfolio_id` (FK → portfolios), `symbol`, `asset_type` (type code, e.g. `etf`), `quantity`, `unit_price` |
-| `chat_messages` | `id` (PK), `portfolio_id` (FK → portfolios), `role` (`user` \| `assistant`), `content`, `created_at` |
-| `analyst_usage` | `day` (`YYYY-MM-DD`, Pacific time, like Gemini's quota), `user_id`, `is_guest`, `count` - analyst questions per user per day, for the daily limits (kept 7 days; no foreign key, so a deleted guest still counts toward the day's totals) |
-| `schema_version` | `version` - the schema changes already applied |
-
-The same schema is used in SQLite and PostgreSQL (in PostgreSQL, ids are identity columns, numbers are `DOUBLE PRECISION` and dates are `TIMESTAMPTZ`).
-
-Each user's portfolio is created automatically the first time they use the app. Deleting a user deletes their sessions, portfolio, holdings and chat (`ON DELETE CASCADE`). `unit_price` is the last known price in ILS (from Yahoo Finance or entered manually).
-
 ## Security
 
 The visitor-facing summary is on every screen ("Privacy & security" at the bottom of the page) and in the public [privacy policy](https://lior-analyzer.onrender.com/privacy).
@@ -140,7 +124,7 @@ Lior-Analyzer/
 │   ├── privacy.html     # Public privacy policy (served at /privacy)
 │   └── locales/         # en.json and he.json: every user-facing string
 ├── tests/smoke_test.py  # End-to-end security and flow checks
-├── docs/                # SETUP.md (run and deploy), REFERENCE.md (features, API), screenshot
+├── docs/                # SETUP.md (run and deploy), REFERENCE.md (features, schema, API), screenshot
 ├── render.yaml          # Render Blueprint: how the live site is built and run
 ├── requirements.txt     # Python dependencies (Gemini SDK, PostgreSQL driver)
 └── .env.example         # Settings template (copy to .env, which is git-ignored)
@@ -151,7 +135,7 @@ All code and comments are in English; Hebrew appears only in `he.json`. Every Py
 ## Documentation
 
 - [docs/SETUP.md](docs/SETUP.md): run locally, all settings, Google OAuth client, Neon database, deploy to Render.
-- [docs/REFERENCE.md](docs/REFERENCE.md): every feature in depth and the full HTTP API.
+- [docs/REFERENCE.md](docs/REFERENCE.md): every feature in depth, the database schema and the full HTTP API.
 
 ---
 
