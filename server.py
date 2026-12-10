@@ -1448,6 +1448,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(200, {"ok": True})
         if parsed.path.startswith("/auth/"):
             return self.handle_auth(parsed)
+        if parsed.path == "/privacy":  # the public privacy policy (open without sign-in, linked from Google's sign-in screen)
+            self.path = "/privacy.html"
+            return super().do_GET()
         if not parsed.path.startswith("/api/"):
             return super().do_GET()
         self.handle_api(self.api_get, parsed)

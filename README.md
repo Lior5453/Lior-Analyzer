@@ -64,7 +64,9 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 - **Local mode:** when Google sign-in isn't configured (no `GOOGLE_CLIENT_ID`), there is no sign-in screen and everything belongs to one built-in local user - the way the app always worked on your own computer.
 
 ### 🔒 Privacy & security (shown on the site)
-Every screen, including the sign-in screen, has a **"Privacy & security"** section at the bottom of the page that explains to users, in Hebrew and English:
+The full **privacy policy** is a public page at **`/privacy`** (`public/privacy.html`, Hebrew and English, open without sign-in). Google requires its address to publish the sign-in app. It also states that Google account data (name and email) is used only for sign-in, under Google's API Services User Data Policy, and how to ask for account deletion.
+
+Every screen, including the sign-in screen, also has a **"Privacy & security"** section at the bottom of the page, with a link to the full policy, that explains to users, in Hebrew and English:
 - **What is saved:** their assets and analyst chat, plus name and email for Google accounts. No passwords are stored.
 - **Where:** the site's cloud database (PostgreSQL), over encrypted connections; the site works only over HTTPS.
 - **Who can see it:** only the user. The site's operator has technical access to the database, for maintenance only.
@@ -237,8 +239,9 @@ The site runs on Render's free plan, in Frankfurt next to the Neon database, **o
 2. Click **New** → **Blueprint**, pick this repository and click **Apply**. Render reads `render.yaml` and asks for the secret values: paste each one from your `.env` **without quotes** (`GEMINI_API_KEY`, `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `OWNER_EMAIL`). The daily analyst limits use their defaults; to change one, add it later under **Environment**.
 3. Wait for the first deploy to finish. The site's address appears at the top of the service page, e.g. `https://portfolio-analyzer-xxxx.onrender.com`.
 4. In the Google Cloud Console, under **Google Auth Platform** → **Clients** → your client, add the redirect URI `https://<your-address>/auth/callback` and save.
-5. Under **Google Auth Platform** → **Audience**, click **Publish app**, so any Google account can sign in, not only test users. (With only the basic sign-in permissions - name and email - Google doesn't require a review.)
-6. Open the site, sign in, and try "Continue as a guest" in a private window.
+5. Under **Google Auth Platform** → **Branding**, fill in what Google needs before publishing: the **App name** (`Portfolio Analyzer`), a **User support email**, the **Application home page** (`https://<your-address>`), the **Application privacy policy link** (`https://<your-address>/privacy`), under **Authorized domains** your site's full address without `https://` (e.g. `portfolio-analyzer-xxxx.onrender.com`; `onrender.com` alone isn't accepted, because every Render site shares it), and a **Developer contact** email. Save.
+6. Under **Google Auth Platform** → **Audience**, click **Publish app**, so any Google account can sign in, not only test users. (With only the basic sign-in permissions - name and email - Google doesn't require a review.)
+7. Open the site, sign in, and try "Continue as a guest" in a private window.
 
 Every merge into `main` deploys the new version automatically.
 
@@ -281,6 +284,7 @@ Every `/api` endpoint except `/api/status` needs a signed-in user (otherwise `40
 | `GET` | `/auth/callback` | Google returns here; starts the session and redirects to `/` (or to `/?auth_error=...`) |
 | `POST` | `/auth/logout` | Sign out (a guest's data is deleted) |
 | `POST` | `/auth/guest` | Enter as a guest (only with `OPEN_SIGNUPS=true`): a temporary session cookie that ends when the browser closes, at most 24 hours (`503 guests_busy` when 300 guests are active) |
+| `GET` | `/privacy` | The public privacy policy page (no sign-in needed) |
 | `GET` | `/healthz` | Health check for the hosting service (`{"ok": true}`, no database access) |
 | `GET` | `/api/me` | The signed-in user and their analyst questions left today (`{"user": {...}, "auth": true, "quota": {"limit": 10, "remaining": 7}}`) |
 | `GET` | `/api/quote?symbol=AAPL` | Live price from Yahoo Finance, converted to ILS, plus the asset class (`instrumentType`). Also used for the USD/ILS rate (`USDILS=X`) |
@@ -301,6 +305,7 @@ Every `/api` endpoint except `/api/status` needs a signed-in user (otherwise `40
 Portfolio-Analyzer/
 ├── public/              # Front end (the only folder served to the browser)
 │   ├── index.html       # Page structure
+│   ├── privacy.html     # The public privacy policy (served at /privacy)
 │   ├── styles.css       # Styling (light and dark mode)
 │   ├── locales/
 │   │   ├── he.json      # All Hebrew UI text
