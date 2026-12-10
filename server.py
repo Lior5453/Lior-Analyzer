@@ -805,11 +805,13 @@ def env_int(name, default):
 
 
 # The site is mostly visited by guests looking at the project, so guests get a generous share.
-ANALYST_DAILY_LIMIT = env_int("ANALYST_DAILY_LIMIT", 20)    # questions per signed-in user per day
-GUEST_DAILY_LIMIT = env_int("GUEST_DAILY_LIMIT", 10)        # questions per guest per day
+# The limits are high enough that a normal visitor never meets them; they only stop one visitor
+# from using up the whole day's quota.
+ANALYST_DAILY_LIMIT = env_int("ANALYST_DAILY_LIMIT", 100)   # questions per signed-in user per day
+GUEST_DAILY_LIMIT = env_int("GUEST_DAILY_LIMIT", 50)        # questions per guest per day
 # The whole site, per day (the owner isn't counted against it). Keep it below the light model's
-# daily quota (500 on the free tier), leaving some room for the owner.
-ANALYST_DAILY_TOTAL = env_int("ANALYST_DAILY_TOTAL", 450)
+# daily quota (500 on the free tier) plus Flash's (20), leaving some room for the owner.
+ANALYST_DAILY_TOTAL = env_int("ANALYST_DAILY_TOTAL", 480)
 # All guests together, per day. By default the same as the site total: no separate cap for guests.
 GUESTS_DAILY_TOTAL = env_int("GUESTS_DAILY_TOTAL", ANALYST_DAILY_TOTAL)
 
@@ -913,9 +915,10 @@ def ils_per_unit(currency):
 # Analyst (Google Gemini)
 # ======================================================================
 # Two models, because their free quotas are very different (per Google Cloud project, Dec 2026):
-#   MODEL (Flash):            5 requests a minute, 20 a day   - the best answers, kept for the site owner
-#   LIGHT_MODEL (Flash-Lite): 15 requests a minute, 500 a day - answers everyone else
+#   MODEL (Flash):            5 requests a minute, 20 a day   - the better answers, used first by visitors
+#   LIGHT_MODEL (Flash-Lite): 15 requests a minute, 500 a day - takes over when Flash's quota runs out
 # Each one is the other's backup: if the first is overloaded, out of quota or times out, the other answers.
+# The site owner gets Flash-Lite first, so Flash's few daily requests go to visitors.
 # Both can be changed in the .env file / Render's environment settings.
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
 LIGHT_MODEL = os.environ.get("GEMINI_LIGHT_MODEL", "gemini-3.5-flash-lite")
@@ -927,8 +930,22 @@ RETRYABLE_CODES = {429, 500, 503, 504}
 # On the free tier the main model allows only a few requests per minute. After it answers 429
 # (quota reached), questions go straight to the backup model for a minute, without waiting
 # for another refusal first.
+# After a model answers 429 (quota reached), questions skip it: until midnight Pacific time when
+# its daily quota ran out (Gemini resets daily quotas then), or for a minute when it was the
+# per-minute quota. So once Flash's 20 a day are used, visitors go straight to Flash-Lite.
 RATE_LIMIT_COOLDOWN = 60
-_model_blocked_until = {}  # model -> time.monotonic() until which it is skipped
+_model_blocked_until = {}  # model -> time.time() until which it is skipped
+
+
+def block_model(model, error):
+    if "perday" in str(error).lower():  # e.g. quotaId GenerateRequestsPerDayPerProjectPerModel-FreeTier
+        now = datetime.datetime.now(QUOTA_TZ)
+        midnight = (now + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        until = midnight.timestamp()
+    else:
+        until = time.time() + RATE_LIMIT_COOLDOWN
+    _model_blocked_until[model] = until
+    print(f"[analyst] {model} quota reached, skipped for {round((until - time.time()) / 60)} min")
 ANALYST_SYSTEM = """You are an experienced investment analyst helping a private user understand the state of their investment portfolio.
 With every request you receive the current portfolio data (assets, types, values and percentages) and the user's question.
 
@@ -1013,7 +1030,7 @@ def build_contents(question, holdings, context_messages, currency="ILS"):
     return contents
 
 
-def analyze_stream(question, holdings, context_messages, lang="he", currency="ILS", light=False):
+def analyze_stream(question, holdings, context_messages, lang="he", currency="ILS", light_first=False):
     """Asks Gemini and yields the answer in pieces as they are generated (streaming).
 
     The first piece is fetched before anything is yielded, so a failure of the primary model
@@ -1027,12 +1044,13 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
         # Low thinking: answers 2-3x faster than the default (dynamic) thinking, with similar quality here.
         thinking_config=genai_types.ThinkingConfig(thinking_level=THINKING_LEVEL),
     )
-    # light=True (everyone but the owner): the light model first, so the main model's small daily
-    # quota stays for the owner; the main model is still the backup when the light one is busy.
-    models = [LIGHT_MODEL, MODEL] if light else [MODEL, LIGHT_MODEL]
+    # Visitors: Flash first while its daily quota lasts, then Flash-Lite.
+    # light_first=True (the site owner): Flash-Lite first, so Flash's quota stays for visitors.
+    models = [LIGHT_MODEL, MODEL] if light_first else [MODEL, LIGHT_MODEL]
     models = list(dict.fromkeys(models))  # the same model twice -> once
-    resting = [m for m in models[:-1] if _model_blocked_until.get(m, 0) > time.monotonic()]
-    models = [m for m in models if m not in resting]
+    resting = [m for m in models if _model_blocked_until.get(m, 0) > time.time()]
+    if len(resting) < len(models):  # if every model is resting, try them anyway
+        models = [m for m in models if m not in resting]
     for i, model in enumerate(models):
         is_last = i == len(models) - 1
         try:
@@ -1040,7 +1058,7 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
             first = next((c.text for c in chunks if c.text), None)
         except genai_errors.APIError as e:
             if e.code == 429:
-                _model_blocked_until[model] = time.monotonic() + RATE_LIMIT_COOLDOWN
+                block_model(model, e)
             if e.code in RETRYABLE_CODES and not is_last:
                 print(f"[analyst] {model} returned {e.code}, falling back")
                 continue
@@ -1525,8 +1543,8 @@ class Handler(SimpleHTTPRequestHandler):
         # The portfolio and the context window are read from the database (the source of truth).
         holdings = list_holdings(self.user_id)
         context_messages = get_context_window(self.user_id)
-        light = user_limit(user) is not None  # the owner (no limit) gets the main model first
-        stream = analyze_stream(question, holdings, context_messages, lang, currency, light)
+        owner = user_limit(user) is None  # the owner (no limit) gets Flash-Lite first
+        stream = analyze_stream(question, holdings, context_messages, lang, currency, light_first=owner)
         try:
             first = next(stream, None)  # errors before the answer starts get a normal JSON error reply
         except genai_errors.APIError as e:

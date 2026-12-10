@@ -47,10 +47,10 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 - The analyst answers in the **language of your question**, like a normal chat: ask in Hebrew and get a Hebrew answer, ask in English and get an English answer, whatever the site language is. If no question is typed, it answers in the site language.
 - The analyst addresses diversification, risk level, currency exposure and liquidity, and ends with practical recommendations.
 - **Fast, streamed answers:** the answer appears word by word as Gemini writes it (usually within about a second) instead of after the whole reply is ready. The model runs with **low thinking**, which cut a typical answer from ~12-20 seconds to ~5-10 seconds in testing with similar quality.
-- **Two models, because of the free quotas.** On Gemini's free tier the quota is per Google Cloud project, and the two models get very different amounts (as shown in [AI Studio → Rate limit](https://aistudio.google.com/rate-limit), December 2026): **Gemini 3.6 Flash** - 5 requests a minute and only **20 a day**; **Gemini 3.5 Flash-Lite** - 15 a minute and **500 a day**. So visitors (guests and signed-in users) are answered by **Flash-Lite**, and the owner by **Flash**, whose small quota is kept for the owner.
-- Each model is the other's backup: if the first one is overloaded, out of quota, or doesn't respond within 25 seconds, the server asks the other one. After a model answers "quota reached", questions skip it for a minute, so visitors don't wait for another refusal.
+- **Two models, because of the free quotas.** On Gemini's free tier the quota is per Google Cloud project, and the two models get very different amounts (as shown in [AI Studio → Rate limit](https://aistudio.google.com/rate-limit), December 2026): **Gemini 3.6 Flash** - 5 requests a minute and only **20 a day**; **Gemini 3.5 Flash-Lite** - 15 a minute and **500 a day**. So visitors (guests and signed-in users) are answered by **Flash while its daily quota lasts, and then by Flash-Lite**. The owner is answered by Flash-Lite, so Flash's few daily requests go to visitors.
+- Each model is the other's backup: if the first one is overloaded, out of quota, or doesn't respond within 25 seconds, the server asks the other one. When Flash answers that its **daily** quota is used up, questions skip it until the quota resets (midnight Pacific time), so visitors don't wait for a refusal on every question; after a per-minute refusal it is skipped for a minute.
 - **Chat history with a smart context window** - see below.
-- **Daily limits:** the analyst runs on the site owner's Gemini key, whose free quota every user shares, so each user gets a number of questions per day: **20** for a signed-in user and **10** for a guest (most visitors are guests looking at the project, so they get a generous share), and at most **450** for the whole site, below Flash-Lite's 500 a day (all adjustable, see Settings). The owner has no limit at all and isn't counted against the site total, so the owner can always demo the analyst. Under the question box the user sees how many questions they have left today; when a limit is reached they get a clear message. A question that gets no answer (the AI service failed or timed out) isn't counted. The limits reset at midnight Pacific time (10:00 or 11:00 in Israel), together with Gemini's own daily quota.
+- **Daily limits:** the analyst runs on the site owner's Gemini key, whose free quota every user shares, so each user has a daily limit, set high enough that a normal visitor never notices it: **100** questions for a signed-in user and **50** for a guest. They only stop one visitor from using up the whole day's quota. The whole site is limited to **480** a day, a little below Flash-Lite's 500 plus Flash's 20 (all adjustable, see Settings). The owner has no limit at all and isn't counted against the site total. When only a few questions are left (5 or fewer), a line under the question box says how many; when a limit is reached the user gets a clear message. A question that gets no answer (the AI service failed or timed out) isn't counted. The limits reset at midnight Pacific time (10:00 or 11:00 in Israel), together with Gemini's own daily quota.
 - ⚠️ The analysis is for educational purposes only and is not investment advice.
 
 ### 🔐 Accounts & sign-in (Google)
@@ -175,18 +175,18 @@ All settings are read from environment variables. Locally, put them in the `.env
 | `DATABASE_URL` | No | PostgreSQL connection string (e.g. Neon). Empty = local SQLite file `data/portfolio.db` |
 | `PORT` | No | The port the server listens on (default `8000`; Render sets it) |
 | `HOST` | No | The address the server listens on: `127.0.0.1` (only this computer) by default, `0.0.0.0` on Render (detected automatically) |
-| `GEMINI_MODEL` | No | The owner's analyst model (default `gemini-3.6-flash`) |
-| `GEMINI_LIGHT_MODEL` | No | The visitors' analyst model, and the owner's backup (default `gemini-3.5-flash-lite`) |
+| `GEMINI_MODEL` | No | The analyst's main model, used first for visitors (default `gemini-3.6-flash`) |
+| `GEMINI_LIGHT_MODEL` | No | The backup model when the main one is out of quota, and the owner's first model (default `gemini-3.5-flash-lite`) |
 | `GEMINI_THINKING_LEVEL` | No | `minimal`, `low` (default), `medium` or `high` |
 | `GOOGLE_CLIENT_ID` | For sign-in | Google OAuth client id. Without it (and the secret) the server runs in local mode, with no sign-in |
 | `GOOGLE_CLIENT_SECRET` | For sign-in | Google OAuth client secret |
 | `PUBLIC_URL` | No | The site's address (default: Render's `RENDER_EXTERNAL_URL` on Render, `http://localhost:<PORT>` locally). Google returns to `PUBLIC_URL/auth/callback`, and cookies are HTTPS-only when it starts with `https://` |
 | `OWNER_EMAIL` | No | Your Google email. On your first sign-in you get the data saved before accounts existed |
 | `ALLOWED_EMAILS` | No | Comma-separated emails allowed to sign in, besides the owner (invite-only) |
-| `ANALYST_DAILY_LIMIT` | No | Analyst questions per signed-in user per day (default `20`) |
-| `GUEST_DAILY_LIMIT` | No | Analyst questions per guest per day (default `10`) |
+| `ANALYST_DAILY_LIMIT` | No | Analyst questions per signed-in user per day (default `100`) |
+| `GUEST_DAILY_LIMIT` | No | Analyst questions per guest per day (default `50`) |
 | `GUESTS_DAILY_TOTAL` | No | Analyst questions for all guests together per day (default: the same as `ANALYST_DAILY_TOTAL`, i.e. no separate cap for guests) |
-| `ANALYST_DAILY_TOTAL` | No | Analyst questions for the whole site per day (default `450`; the owner isn't counted). Keep it a little below the light model's requests per day (RPD): Google no longer publishes fixed free-tier numbers, and [AI Studio → Rate limit](https://aistudio.google.com/rate-limit) shows your project's numbers. The quota is per Google Cloud project, not per key |
+| `ANALYST_DAILY_TOTAL` | No | Analyst questions for the whole site per day (default `480`; the owner isn't counted). Keep it a little below the two models' requests per day (RPD) together: Google no longer publishes fixed free-tier numbers, and [AI Studio → Rate limit](https://aistudio.google.com/rate-limit) shows your project's numbers. The quota is per Google Cloud project, not per key |
 | `OPEN_SIGNUPS` | No | `true` = anyone with a Google account can sign in, and guests can enter without signing in. Default: only the owner and `ALLOWED_EMAILS` |
 
 ### Optional: Google sign-in

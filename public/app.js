@@ -740,13 +740,15 @@ function exchangeHtml(question, answer) {
   return `<div class="q" data-question="${escapeHtml(question || "")}">${questionLine(question)}</div>` + renderMarkdown(answer);
 }
 
-// Daily analyst limit: "N of M questions left today". `quota` comes from /api/me and each answer;
+// Daily analyst limit: "N of M questions left today". `quota` comes from /api/me and each answer.
+// The limits are high, so the line appears only when few questions are left (QUOTA_SHOW_BELOW);
 // limit null = no personal limit (the site owner, local mode), so nothing is shown.
+const QUOTA_SHOW_BELOW = 5;
 let quota = null;
 function updateQuota(next) {
   if (next) quota = next;
   const el = $("#quota-note");
-  el.hidden = !quota || quota.limit == null;
+  el.hidden = !quota || quota.limit == null || quota.remaining > QUOTA_SHOW_BELOW;
   if (!el.hidden) {
     el.textContent = t("quotaLeft", quota.remaining, quota.limit);
     el.classList.toggle("empty", quota.remaining === 0);
