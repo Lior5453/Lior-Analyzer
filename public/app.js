@@ -71,6 +71,7 @@ function showLogin() {
   $("#user-box").hidden = true;
   $("#login-screen").hidden = false;
   updateLoginError();
+  showGuestEntry();
 }
 
 function updateLoginError() {
@@ -80,16 +81,42 @@ function updateLoginError() {
 }
 
 // Shows the app. `me` comes from /api/me; in local mode (auth: false) there is no user box.
+// Guests see "Guest" instead of an email, a banner saying their data is temporary, and "Exit and delete".
+let isGuest = false;
 function showApp(me) {
+  isGuest = Boolean(me.user?.is_guest);
   $("#login-screen").hidden = true;
   $("#app").hidden = false;
   $("#user-box").hidden = !(me.auth && me.user);
-  if (me.user) $("#user-email").textContent = me.user.email;
+  $("#guest-banner").hidden = !isGuest;
+  if (me.user && !isGuest) $("#user-email").textContent = me.user.email;
+  updateUserBox();
+}
+
+function updateUserBox() {
+  if ($("#user-box").hidden) return;
+  if (isGuest) $("#user-email").textContent = t("guestLabel");
+  $("#logout-btn").textContent = t(isGuest ? "guestExit" : "signOut");
+}
+
+// The guest button is shown only when the server allows guests
+async function showGuestEntry() {
+  try { $("#guest-entry").hidden = !(await api("GET", "/api/status")).guests; } catch {}
 }
 
 $("#logout-btn").addEventListener("click", async () => {
+  if (isGuest && !confirm(t("guestExitConfirm"))) return;
   try { await api("POST", "/auth/logout"); } catch {}
   location.replace("/");
+});
+
+$("#guest-btn").addEventListener("click", async () => {
+  try { await api("POST", "/auth/guest"); location.replace("/"); }
+  catch (err) {
+    const el = $("#login-error");
+    el.hidden = false;
+    el.textContent = t("authErrors")[err.data?.error] || t("authErrors").failed;
+  }
 });
 
 // Reads holdings saved in the browser by older versions (before the database), if any
@@ -843,6 +870,7 @@ function refreshDynamicText() {
   updateHistoryHead();
   threadEl.querySelectorAll(".q[data-question]").forEach((q) => { q.innerHTML = questionLine(q.dataset.question); });
   updateLoginError();
+  updateUserBox();
 }
 
 document.addEventListener("langchange", () => {
