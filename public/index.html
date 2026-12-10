@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Portfolio Analyzer</title>
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=7">
   <!-- Sets the page direction before first paint, so an English page doesn't flash right-to-left -->
-  <script src="preload.js?v=6"></script>
+  <script src="preload.js?v=7"></script>
 </head>
 <body>
   <!-- All visible text comes from public/locales/<lang>.json, filled in by i18n.js (data-i18n attributes) and app.js -->
@@ -231,6 +231,8 @@
         <textarea id="question" rows="3" data-i18n-placeholder="questionPlaceholder"></textarea>
         <button type="submit" class="btn-primary" id="ask-btn" data-i18n="ask"></button>
       </form>
+      <!-- Questions left today (hidden for users with no personal limit) -->
+      <p class="quota-note" id="quota-note" hidden></p>
 
       <!-- Conversation memory: last exchanges saved in the server database -->
       <div class="history-head" id="history-head" hidden>
@@ -242,7 +244,7 @@
     </section>
   </main>
 
-  <script src="i18n.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="i18n.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

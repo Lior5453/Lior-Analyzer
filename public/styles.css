@@ -332,3 +332,7 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   background: var(--surface-1); border: 1px solid var(--danger); color: var(--text-primary); font-size: 0.9rem;
 }
 .guest-banner a { color: var(--accent); font-weight: 600; margin-inline-start: 6px; }
+
+/* Analyst daily limit */
+.quota-note { margin: 6px 0 0; font-size: 0.8rem; color: var(--text-secondary); }
+.quota-note.empty { color: var(--danger); }

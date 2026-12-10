@@ -15,7 +15,7 @@ Serves the site's static files (public/) and adds API endpoints:
   PUT    /api/holdings/<id>        update a holding
   DELETE /api/holdings/<id>        delete a holding
   POST   /api/holdings/import      one-time import of holdings saved by older versions (browser storage)
-  POST   /api/analyze              ask the analyst a question; the answer is streamed back as NDJSON
+  POST   /api/analyze              ask the analyst a question (daily limits apply); the answer is streamed back as NDJSON
   GET    /api/history?limit=N      recent chat messages (for display after a page refresh)
   DELETE /api/history              clear the chat history
 
@@ -333,6 +333,28 @@ MIGRATIONS = [
     (3, {
         "sqlite": "ALTER TABLE users ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0;",
         "postgres": "ALTER TABLE users ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0;",
+    }),
+    # Analyst questions per user per day (UTC), for the daily limits. No foreign key on purpose:
+    # a deleted guest's questions still count toward the day's guest and site totals.
+    (4, {
+        "sqlite": """
+            CREATE TABLE analyst_usage (
+                day      TEXT NOT NULL,     -- YYYY-MM-DD (UTC)
+                user_id  INTEGER NOT NULL,
+                is_guest INTEGER NOT NULL DEFAULT 0,
+                count    INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (day, user_id)
+            );
+        """,
+        "postgres": """
+            CREATE TABLE analyst_usage (
+                day      TEXT NOT NULL,     -- YYYY-MM-DD (UTC)
+                user_id  BIGINT NOT NULL,
+                is_guest INTEGER NOT NULL DEFAULT 0,
+                count    INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (day, user_id)
+            );
+        """,
     }),
 ]
 
@@ -707,6 +729,86 @@ def clear_chat_history(user_id):
     """Deletes all of the user's chat messages."""
     with get_connection() as conn:
         conn.execute("DELETE FROM chat_messages WHERE portfolio_id = ?", (portfolio_id_for(conn, user_id),))
+
+
+# ---------- Analyst daily limits ----------
+# The analyst runs on the site owner's Gemini key, whose free quota is shared by every user.
+# The limits keep any one user (or many guests) from using it all up. They reset at midnight UTC.
+def env_int(name, default):
+    """A whole-number setting from the environment (the default if missing or invalid)."""
+    try:
+        return max(0, int(os.environ.get(name, default)))
+    except ValueError:
+        return default
+
+
+ANALYST_DAILY_LIMIT = env_int("ANALYST_DAILY_LIMIT", 10)    # questions per signed-in user per day
+GUEST_DAILY_LIMIT = env_int("GUEST_DAILY_LIMIT", 3)         # questions per guest per day
+GUESTS_DAILY_TOTAL = env_int("GUESTS_DAILY_TOTAL", 50)      # all guests together, per day
+ANALYST_DAILY_TOTAL = env_int("ANALYST_DAILY_TOTAL", 200)   # the whole site, per day (keep below the key's daily quota)
+
+
+class QuotaExceeded(Exception):
+    """A daily limit was reached; the message is the error code shown to the user."""
+
+
+def today():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+
+
+def user_limit(user):
+    """The user's daily question limit, or None for no personal limit (the owner and local mode)."""
+    if not AUTH_ENABLED or (OWNER_EMAIL and user.get("email") == OWNER_EMAIL):
+        return None
+    return GUEST_DAILY_LIMIT if user.get("is_guest") else ANALYST_DAILY_LIMIT
+
+
+def reserve_question(user):
+    """Counts one question for the user, or raises QuotaExceeded if a daily limit is reached.
+
+    The count is added first and the limits checked after it, in one transaction: if a limit is
+    exceeded the transaction rolls back, so a refused question isn't counted.
+    """
+    day = today()
+    with get_connection() as conn:
+        mine = conn.execute(
+            "INSERT INTO analyst_usage (day, user_id, is_guest, count) VALUES (?, ?, ?, 1) "
+            "ON CONFLICT (day, user_id) DO UPDATE SET count = analyst_usage.count + 1 RETURNING count",
+            (day, user["id"], 1 if user.get("is_guest") else 0),
+        ).fetchone()["count"]
+        limit = user_limit(user)
+        if limit is not None and mine > limit:
+            raise QuotaExceeded("quota_user")
+        if user.get("is_guest"):
+            guests = conn.execute("SELECT COALESCE(SUM(count), 0) AS n FROM analyst_usage WHERE day = ? AND is_guest = 1",
+                                  (day,)).fetchone()["n"]
+            if guests > GUESTS_DAILY_TOTAL:
+                raise QuotaExceeded("quota_guests")
+        total = conn.execute("SELECT COALESCE(SUM(count), 0) AS n FROM analyst_usage WHERE day = ?", (day,)).fetchone()["n"]
+        if total > ANALYST_DAILY_TOTAL:
+            raise QuotaExceeded("quota_site")
+        # Old days aren't needed any more
+        conn.execute("DELETE FROM analyst_usage WHERE day < ?", ((datetime.datetime.now(datetime.timezone.utc)
+                                                                  - datetime.timedelta(days=7)).strftime("%Y-%m-%d"),))
+
+
+def refund_question(user_id):
+    """Gives back a question that got no answer (the AI service failed)."""
+    with get_connection() as conn:
+        conn.execute("UPDATE analyst_usage SET count = count - 1 WHERE day = ? AND user_id = ? AND count > 0",
+                     (today(), user_id))
+
+
+def quota_status(user):
+    """The user's limit and how many questions they have left today ({"limit": None} = no personal limit)."""
+    limit = user_limit(user)
+    if limit is None:
+        return {"limit": None, "remaining": None}
+    with get_connection() as conn:
+        row = conn.execute("SELECT count FROM analyst_usage WHERE day = ? AND user_id = ?",
+                           (today(), user["id"])).fetchone()
+    used = row["count"] if row else 0
+    return {"limit": limit, "remaining": max(0, limit - used)}
 
 
 # ======================================================================
@@ -1213,7 +1315,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/status":
             return self.send_json(200, {"analyst": has_api_key(), "auth": AUTH_ENABLED, "guests": GUESTS_ENABLED})
         if path == "/api/me":
-            return self.send_json(200, {"user": get_user(self.user_id), "auth": AUTH_ENABLED})
+            user = get_user(self.user_id)
+            return self.send_json(200, {"user": user, "auth": AUTH_ENABLED, "quota": quota_status(user)})
         if path == "/api/portfolio":
             return self.send_json(200, get_portfolio(self.user_id))
         if path == "/api/history":
@@ -1304,6 +1407,11 @@ class Handler(SimpleHTTPRequestHandler):
         question = str(body.get("question", "")).strip()[:4000]
         lang = body.get("lang") if body.get("lang") in ANSWER_LANGUAGES else "he"
         currency = parse_currency(body.get("currency"))
+        user = get_user(self.user_id)
+        try:
+            reserve_question(user)  # daily limits (see reserve_question)
+        except QuotaExceeded as e:
+            return self.send_json(429, {"error": str(e), "quota": quota_status(user)})
         # The portfolio and the context window are read from the database (the source of truth).
         holdings = list_holdings(self.user_id)
         context_messages = get_context_window(self.user_id)
@@ -1311,15 +1419,18 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             first = next(stream, None)  # errors before the answer starts get a normal JSON error reply
         except genai_errors.APIError as e:
+            refund_question(self.user_id)  # no answer: the question isn't counted
             if e.code in (400, 401, 403) and "key" in str(e).lower():
                 return self.send_json(401, {"error": "bad_api_key"})
             if e.code == 429:
                 return self.send_json(429, {"error": "rate_limited"})
             return self.send_json(502, {"error": f"api_error {e.code}"})
         except Exception as e:  # timeout / network error
+            refund_question(self.user_id)
             print(f"[analyst] failed: {type(e).__name__}: {e}")
             return self.send_json(504, {"error": "timeout"})
         if first is None:
+            refund_question(self.user_id)
             return self.send_json(422, {"error": "refused"})
 
         # The answer is streamed to the browser as NDJSON: one {"delta": "..."} line per piece,
@@ -1339,10 +1450,11 @@ class Handler(SimpleHTTPRequestHandler):
             return  # the browser went away; don't save a half answer
         except Exception as e:  # the model stopped in the middle
             print(f"[analyst] stream broke: {type(e).__name__}: {e}")
+            refund_question(self.user_id)  # an answer that broke off isn't counted
             return self.write_line({"error": "timeout"})
         # Saved only after a complete answer, so the history never has a question without a reply.
         save_turn(self.user_id, question, "".join(parts).strip())
-        self.write_line({"done": True})
+        self.write_line({"done": True, "quota": quota_status(user)})
 
     # ---------- Sign-in ----------
     def handle_auth(self, parsed):

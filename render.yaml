@@ -10,6 +10,9 @@ services:
     startCommand: python server.py
     healthCheckPath: /healthz
     envVars:
+      # Open to everyone with the link: Google sign-in or guest entry
+      - key: OPEN_SIGNUPS
+        value: "true"
       # Secrets: Render asks for their values when the Blueprint is created (never stored in this file)
       - key: GEMINI_API_KEY
         sync: false
@@ -20,6 +23,4 @@ services:
       - key: GOOGLE_CLIENT_SECRET
         sync: false
       - key: OWNER_EMAIL
-        sync: false
-      - key: ALLOWED_EMAILS
         sync: false

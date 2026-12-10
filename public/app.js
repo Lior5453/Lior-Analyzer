@@ -89,6 +89,7 @@ function showApp(me) {
   $("#app").hidden = false;
   $("#user-box").hidden = !(me.auth && me.user);
   $("#guest-banner").hidden = !isGuest;
+  updateQuota(me.quota);
   if (me.user && !isGuest) $("#user-email").textContent = me.user.email;
   updateUserBox();
 }
@@ -726,6 +727,19 @@ function exchangeHtml(question, answer) {
   return `<div class="q" data-question="${escapeHtml(question || "")}">${questionLine(question)}</div>` + renderMarkdown(answer);
 }
 
+// Daily analyst limit: "N of M questions left today". `quota` comes from /api/me and each answer;
+// limit null = no personal limit (the site owner, local mode), so nothing is shown.
+let quota = null;
+function updateQuota(next) {
+  if (next) quota = next;
+  const el = $("#quota-note");
+  el.hidden = !quota || quota.limit == null;
+  if (!el.hidden) {
+    el.textContent = t("quotaLeft", quota.remaining, quota.limit);
+    el.classList.toggle("empty", quota.remaining === 0);
+  }
+}
+
 function updateHistoryHead() {
   $("#history-head").hidden = turnCount === 0;
   $("#history-count").textContent =
@@ -784,6 +798,7 @@ async function askAnalyst(question) {
     if (res.status === 401) showLogin();
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
+      if (data.quota) updateQuota(data.quota);
       throw new Error(t("analystErrors")[data.error] || t("analystGeneric"));
     }
     // The answer arrives as NDJSON lines ({"delta"}, then {"done"} or {"error"}) and is shown while it is written
@@ -802,6 +817,7 @@ async function askAnalyst(question) {
         const msg = JSON.parse(line);
         if (msg.error) throw new Error(t("analystErrors")[msg.error] || t("analystGeneric"));
         if (msg.done) done = true;
+        if (msg.quota) updateQuota(msg.quota);
         if (msg.delta) answer += msg.delta;
       }
       const follow = atBottom();
@@ -871,6 +887,7 @@ function refreshDynamicText() {
   threadEl.querySelectorAll(".q[data-question]").forEach((q) => { q.innerHTML = questionLine(q.dataset.question); });
   updateLoginError();
   updateUserBox();
+  updateQuota();
 }
 
 document.addEventListener("langchange", () => {
