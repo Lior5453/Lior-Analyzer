@@ -7,7 +7,7 @@ services:
     region: frankfurt        # same region as the Neon database
     plan: free               # sleeps after 15 minutes without visitors; the first visit after that takes about a minute
     buildCommand: pip install -r requirements.txt
-    startCommand: python server.py
+    startCommand: python -u server.py   # -u: print log lines right away, so they show in Render's Logs
     healthCheckPath: /healthz
     envVars:
       # Open to everyone with the link: Google sign-in or guest entry
