@@ -12,7 +12,7 @@ Nothing here touches the internet or your real data:
   - Gemini is faked: the analyst streams a canned answer, word by word
   - the database is a separate SQLite file (data/ui_test.db), deleted at the start
 """
-import math, os, sys, json, time, threading, urllib.parse
+import math, os, sys, time, threading, urllib.parse
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = 8766
