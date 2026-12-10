@@ -4,7 +4,7 @@
 
 **Track an investment portfolio, compare it with the market, and ask an AI analyst about it.**
 
-### 🌐 [Open the live site → portfolio-analyzer-r68h.onrender.com](https://portfolio-analyzer-r68h.onrender.com)
+### 🌐 [Open the live site → lior-analyzer.onrender.com](https://lior-analyzer.onrender.com)
 
 Sign in with Google, or click **"Continue as a guest"** to try it without an account.
 
@@ -31,7 +31,7 @@ Sign in with Google, or click **"Continue as a guest"** to try it without an acc
 - 🤖 **AI analyst (Google Gemini):** ask about risk, diversification or what to change; answers stream in word by word and remember the conversation.
 - 🔐 **Google sign-in** with a private portfolio and chat per user, or **guest mode** with temporary data.
 - 🌐 **Hebrew and English** (right-to-left and left-to-right), light and dark mode, and a layout for phone, tablet and desktop.
-- 🛡️ **Security first:** sessions stored only as hashes, CSRF protection, a strict Content-Security-Policy, per-user data isolation, daily AI quotas, and a public [privacy policy](https://portfolio-analyzer-r68h.onrender.com/privacy).
+- 🛡️ **Security first:** sessions stored only as hashes, CSRF protection, a strict Content-Security-Policy, per-user data isolation, daily AI quotas, and a public [privacy policy](https://lior-analyzer.onrender.com/privacy).
 
 ---
 
@@ -79,7 +79,7 @@ flowchart LR
 
 ## Security
 
-Security was designed in from the start, and the visitor-facing summary is shown on every screen ("Privacy & security" at the bottom of the page) and in the public [privacy policy](https://portfolio-analyzer-r68h.onrender.com/privacy).
+Security was designed in from the start, and the visitor-facing summary is shown on every screen ("Privacy & security" at the bottom of the page) and in the public [privacy policy](https://lior-analyzer.onrender.com/privacy).
 
 | Area | What the code does |
 |------|-------------------|
@@ -337,6 +337,6 @@ users can't see, change or delete each other's data; CSRF and forged sign-in pro
 
 <div align="center">
 
-Built by **Lior Rubin** · [Live site](https://portfolio-analyzer-r68h.onrender.com) · [Privacy policy](https://portfolio-analyzer-r68h.onrender.com/privacy)
+Built by **Lior Rubin** · [Live site](https://lior-analyzer.onrender.com) · [Privacy policy](https://lior-analyzer.onrender.com/privacy)
 
 </div>

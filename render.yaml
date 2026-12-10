@@ -2,7 +2,7 @@
 # In Render: New -> Blueprint -> pick this repository. See README, "Deploy to Render".
 services:
   - type: web
-    name: portfolio-analyzer
+    name: lior-analyzer      # becomes the address: https://lior-analyzer.onrender.com
     runtime: python
     region: frankfurt        # same region as the Neon database
     plan: free               # sleeps after 15 minutes without visitors; the first visit after that takes about a minute
