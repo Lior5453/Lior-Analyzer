@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en" dir="ltr" class="ready">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy - Lior Analyzer</title>
+  <link rel="stylesheet" href="styles.css?v=12">
+</head>
+<!-- The public privacy policy (English). Open to everyone without sign-in, at /privacy;
+     Google requires its address for publishing the sign-in app. Keep it in line with the
+     "Privacy & security" section of the site (privacyItems in public/locales/*.json). -->
+<body class="policy-page">
+  <main class="policy">
+    <p class="policy-nav"><a href="/">← Back to the site</a></p>
+
+    <article>
+      <h1>Privacy Policy - Lior Analyzer</h1>
+      <p class="policy-date">Last updated: December 10, 2026</p>
+      <p>Lior Analyzer is a free, personal project for tracking and analyzing an investment portfolio. This page explains what the site stores, why, and who can see it.</p>
+
+      <h2>What is stored</h2>
+      <ul>
+        <li><strong>Your assets:</strong> the names or symbols, types, quantities and prices you enter.</li>
+        <li><strong>Your chat with the analyst:</strong> questions and answers, so you can come back to them.</li>
+        <li><strong>With Google sign-in:</strong> the name, email address and account ID that Google provides. No password is ever stored: Google handles the sign-in.</li>
+        <li><strong>A daily question count</strong> for the analyst, to apply the daily limits (kept for a week).</li>
+      </ul>
+
+      <h2>How Google user data is used</h2>
+      <p>Your name and email from Google are used only to sign you in to your own account and to show who is signed in. They are not shared with anyone, not sold, and not used for advertising. The site asks Google only for basic sign-in permissions: name, email and identity (openid, email, profile). The use of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+
+      <h2>Where it is stored and who can see it</h2>
+      <ul>
+        <li>In the site's cloud database (PostgreSQL on Neon, in Europe), reached only over encrypted connections. The site itself works only over HTTPS.</li>
+        <li>Only you can see your portfolio and chat. The server checks on every request that the data belongs to you.</li>
+        <li>The site's operator has technical access to the database, for maintenance only.</li>
+      </ul>
+
+      <h2>How your data is protected</h2>
+      <ul>
+        <li><strong>HTTPS everywhere:</strong> the site works only over HTTPS (with HSTS), and the database is reached only over encrypted (TLS) connections.</li>
+        <li><strong>Sign-in through Google:</strong> the site never sees or stores a password. Google sign-in is checked with a one-time <code>state</code> and <code>nonce</code>.</li>
+        <li><strong>Secure sessions:</strong> the sign-in cookie is <code>HttpOnly</code>, <code>Secure</code> and <code>SameSite=Lax</code>, and only a SHA-256 hash of it is stored, so even a copy of the database can't be used to sign in.</li>
+        <li><strong>Your data stays yours:</strong> every request is checked against the signed-in account, and requests that change data are accepted only from the site's own pages (protection against cross-site request forgery).</li>
+        <li><strong>Safe by design:</strong> database queries are parameterized, all input is validated and size-limited, the analyst's answers are shown with all HTML escaped, and a strict Content-Security-Policy lets the page run only the site's own scripts.</li>
+        <li><strong>Secrets stay on the server:</strong> API keys and database passwords live only in the hosting service's settings, never in the code or in your browser, and are hidden from the server's logs.</li>
+      </ul>
+
+      <h2>Outside services</h2>
+      <ul>
+        <li><strong>Google Gemini (the analyst):</strong> when you ask a question, the question and a summary of your portfolio (without your name or email) are sent to Gemini to write the answer. The site uses Gemini's free tier, where Google may use the text to improve its products and people at Google may read it, so don't type personal details such as ID or account numbers.</li>
+        <li><strong>Yahoo Finance (prices):</strong> only asset symbols (such as AAPL) are sent, never your quantities or identity.</li>
+        <li><strong>Render</strong> runs the site, and <strong>Neon</strong> hosts the database.</li>
+      </ul>
+
+      <h2>Cookies</h2>
+      <p>One sign-in cookie, which page scripts can't read, plus a short-lived cookie during Google sign-in. No ads, no tracking, no analytics.</p>
+
+      <h2>Guests</h2>
+      <p>A guest portfolio is linked to one browser and is deleted when you choose "Exit and delete", or within a day after the browser is closed. If you then sign in with Google to an account that is still empty, the guest portfolio moves to it.</p>
+
+      <h2>Deleting your data</h2>
+      <p>You can delete assets and clear the chat at any time. To delete your whole account, click "Delete account" next to "Sign out" at the top of the site and type DELETE to confirm: your account, portfolio and chat are deleted right away and permanently. For any privacy question, get in touch through the <a href="https://github.com/Lior5453/Lior-Analyzer/issues">project's GitHub page</a>.</p>
+    </article>
+  </main>
+</body>
+</html>
