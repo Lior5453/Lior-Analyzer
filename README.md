@@ -57,7 +57,7 @@ A web app for tracking and analyzing a personal investment portfolio: enter your
 - **Sessions:** after sign-in the browser gets a random session token in a cookie (`HttpOnly`, `SameSite=Lax`, and `Secure` on HTTPS) for **30 days**. Only a SHA-256 hash of the token is stored in the database. **Sign out** (next to your email at the top) ends the session.
 - **Protection against cross-site requests (CSRF):** requests that change data are accepted only from the site's own pages (their `Origin` header must match the site), and sign-in uses a one-time `state` and `nonce` checked on Google's reply.
 - **The owner's existing data:** the portfolio and chat saved before accounts existed go to the owner (`OWNER_EMAIL`) on their first Google sign-in.
-- **Invite-only (optional):** with `ALLOWED_EMAILS` set, only those emails (and the owner) can sign in; others see "invite-only".
+- **Invite-only by default:** only the owner (`OWNER_EMAIL`) and the emails in `ALLOWED_EMAILS` can sign in; others see "invite-only". Setting `OPEN_SIGNUPS=true` lets anyone with a Google account sign in (for when the site goes public).
 - **Local mode:** when Google sign-in isn't configured (no `GOOGLE_CLIENT_ID`), there is no sign-in screen and everything belongs to one built-in local user - the way the app always worked on your own computer.
 
 ### 💾 Database & chat memory (SQLite or PostgreSQL)
@@ -152,14 +152,16 @@ All settings are read from environment variables. Locally, put them in the `.env
 |----------|----------|--------------|
 | `GEMINI_API_KEY` | For the analyst | Google Gemini API key. Without it, everything except the analyst works |
 | `DATABASE_URL` | No | PostgreSQL connection string (e.g. Neon). Empty = local SQLite file `data/portfolio.db` |
-| `PORT` | No | The port the server listens on (default `8000`) |
+| `PORT` | No | The port the server listens on (default `8000`; Render sets it) |
+| `HOST` | No | The address the server listens on: `127.0.0.1` (only this computer) by default, `0.0.0.0` on Render (detected automatically) |
 | `GEMINI_MODEL` | No | The analyst's model (default `gemini-3.5-flash`) |
 | `GEMINI_THINKING_LEVEL` | No | `minimal`, `low` (default), `medium` or `high` |
 | `GOOGLE_CLIENT_ID` | For sign-in | Google OAuth client id. Without it (and the secret) the server runs in local mode, with no sign-in |
 | `GOOGLE_CLIENT_SECRET` | For sign-in | Google OAuth client secret |
-| `PUBLIC_URL` | On a server | The site's address, e.g. `https://my-site.onrender.com` (default `http://localhost:<PORT>`). Google returns to `PUBLIC_URL/auth/callback`, and cookies are HTTPS-only when it starts with `https://` |
+| `PUBLIC_URL` | No | The site's address (default: Render's `RENDER_EXTERNAL_URL` on Render, `http://localhost:<PORT>` locally). Google returns to `PUBLIC_URL/auth/callback`, and cookies are HTTPS-only when it starts with `https://` |
 | `OWNER_EMAIL` | No | Your Google email. On your first sign-in you get the data saved before accounts existed |
-| `ALLOWED_EMAILS` | No | Comma-separated emails allowed to sign in (invite-only). Empty = anyone with a Google account |
+| `ALLOWED_EMAILS` | No | Comma-separated emails allowed to sign in, besides the owner (invite-only) |
+| `OPEN_SIGNUPS` | No | `true` = anyone with a Google account can sign in. Default: only the owner and `ALLOWED_EMAILS` |
 
 ### Optional: Google sign-in
 
@@ -197,6 +199,29 @@ By default the data is stored in the local file `data/portfolio.db`. To store it
 
 > The connection string contains a password: keep it only in `.env` (never committed). Remove the line to go back to the local file. Moving your existing local data to the cloud database is a separate step that is coming next.
 
+## Deploy to Render (the hosted site)
+
+The site runs on Render's free plan, in Frankfurt next to the Neon database. `render.yaml` in this repository describes the service, so Render sets it up by itself. Before you start, have the Neon database and the Google OAuth client ready (see above), and your `.env` values at hand.
+
+1. Sign up at [Render](https://render.com) with your GitHub account, and allow it to access this repository.
+2. Click **New** → **Blueprint**, pick this repository and click **Apply**. Render reads `render.yaml` and asks for the secret values: paste each one from your `.env` **without quotes** (`GEMINI_API_KEY`, `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `OWNER_EMAIL`, and `ALLOWED_EMAILS` with the emails you invite, comma-separated).
+3. Wait for the first deploy to finish. The site's address appears at the top of the service page, e.g. `https://portfolio-analyzer-xxxx.onrender.com`.
+4. In the Google Cloud Console, under **Google Auth Platform** → **Clients** → your client, add the redirect URI `https://<your-address>/auth/callback` and save. While the Google app is in "Testing", also add every invited email under **Audience** → **Test users**.
+5. Open the site and sign in.
+
+Every merge into `main` deploys the new version automatically.
+
+**Opening the site to everyone.** The goal is a site that anyone with the link can use: they sign in with their Google account and get their own private portfolio. The site starts invite-only, and opens once the analyst has per-user limits (so visitors can't use up the Gemini key's free quota) and a privacy page are in place. Opening it then takes two switches:
+1. In Render, under **Environment**, add `OPEN_SIGNUPS` = `true` (the service restarts by itself).
+2. In the Google Cloud Console, under **Google Auth Platform** → **Audience**, click **Publish app**, so any Google account can sign in, not only test users.
+
+**How the server behaves on Render:**
+- It listens on all addresses (`0.0.0.0`) on the port Render gives it, and takes its public address from Render (`RENDER_EXTERNAL_URL`).
+- **It refuses to start** without Google sign-in, `DATABASE_URL` and an `https://` address, so the site is never opened without accounts or with data that would be lost on restart.
+- `/healthz` answers Render's health check without touching the database, so it never wakes Neon up.
+- Security headers on every response: a Content-Security-Policy (scripts only from the site itself, no inline scripts), HSTS (HTTPS only), `X-Frame-Options: DENY`, `nosniff` and a same-origin referrer policy. Folder listings are off, and request logs leave out query strings (which can hold sign-in codes).
+- **Free plan limits:** the site sleeps after 15 minutes without visitors, and the first visit after that takes about a minute. The free plan includes 750 hours a month and 5 GB of outgoing traffic, far more than this site needs.
+
 ---
 
 ## Database Schema
@@ -223,6 +248,7 @@ Every `/api` endpoint except `/api/status` needs a signed-in user (otherwise `40
 | `GET` | `/auth/login` | Starts Google sign-in (redirects to Google) |
 | `GET` | `/auth/callback` | Google returns here; starts the session and redirects to `/` (or to `/?auth_error=...`) |
 | `POST` | `/auth/logout` | Sign out |
+| `GET` | `/healthz` | Health check for the hosting service (`{"ok": true}`, no database access) |
 | `GET` | `/api/me` | The signed-in user (`{"user": {...}, "auth": true}`) |
 | `GET` | `/api/quote?symbol=AAPL` | Live price from Yahoo Finance, converted to ILS, plus the asset class (`instrumentType`). Also used for the USD/ILS rate (`USDILS=X`) |
 | `GET` | `/api/compare?range=1y&currency=ILS` | Portfolio vs. 100% SPY / 100% QQQM returns (`range`: `1mo`, `6mo`, `1y`, `5y`; `currency`: `ILS`, `USD`) |
@@ -246,6 +272,7 @@ Portfolio-Analyzer/
 │   ├── locales/
 │   │   ├── he.json      # All Hebrew UI text
 │   │   └── en.json      # All English UI text
+│   ├── preload.js       # Sets the page direction before it is drawn
 │   ├── i18n.js          # Loads the translation files and switches language
 │   └── app.js           # Client-side logic: sign-in screen, holdings, charts, currency, API calls
 ├── docs/
@@ -253,7 +280,8 @@ Portfolio-Analyzer/
 ├── data/                # Created at runtime - local SQLite database portfolio.db (not committed)
 ├── server.py            # Python server: static files, REST API, data layer (SQLite / PostgreSQL), Gemini & Yahoo Finance
 ├── requirements.txt     # Python dependencies
-├── .env.example         # Template for your .env file, with API key setup steps
+├── render.yaml          # Render Blueprint: how the hosted site is built and run
+├── .env.example         # Template for your .env file, with setup steps for every setting
 └── .gitignore
 ```
 
@@ -274,6 +302,7 @@ After a change, check the main flows in a browser at desktop and phone widths, i
 
 - **Frontend:** HTML, CSS, JavaScript (no libraries)
 - **Backend:** Python (`http.server`)
+- **Hosting:** Render (free plan, Frankfurt)
 - **Market data:** Yahoo Finance API
 - **AI:** Google Gemini (`google-genai`)
 - **Database:** SQLite (built into Python, no setup needed) or PostgreSQL, e.g. Neon (`psycopg` + `psycopg-pool`)

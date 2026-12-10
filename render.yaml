@@ -1,0 +1,25 @@
+# Render Blueprint: describes the hosted site, so Render can create it with the right settings.
+# In Render: New -> Blueprint -> pick this repository. See README, "Deploy to Render".
+services:
+  - type: web
+    name: portfolio-analyzer
+    runtime: python
+    region: frankfurt        # same region as the Neon database
+    plan: free               # sleeps after 15 minutes without visitors; the first visit after that takes about a minute
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    healthCheckPath: /healthz
+    envVars:
+      # Secrets: Render asks for their values when the Blueprint is created (never stored in this file)
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: OWNER_EMAIL
+        sync: false
+      - key: ALLOWED_EMAILS
+        sync: false
