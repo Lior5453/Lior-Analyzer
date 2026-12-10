@@ -233,7 +233,7 @@ def check_public_settings():
         ("PUBLIC_URL (https://...)", PUBLIC_URL.startswith("https://")),
     ] if not ok]
     if IS_PUBLIC and missing:
-        raise SystemExit(f"Refusing to listen on {HOST}: set {', '.join(missing)} first (see README, Deploy to Render).")
+        raise SystemExit(f"Refusing to listen on {HOST}: set {', '.join(missing)} first (see docs/SETUP.md, Deploy to Render).")
 
 
 # ======================================================================
@@ -815,7 +815,8 @@ def env_int(name, default):
 # from using up the whole day's quota.
 ANALYST_DAILY_LIMIT = env_int("ANALYST_DAILY_LIMIT", 100)   # questions per signed-in user per day
 GUEST_DAILY_LIMIT = env_int("GUEST_DAILY_LIMIT", 50)        # questions per guest per day
-# The whole site, per day (the owner isn't counted against it). Keep it below the light model's
+# The whole site, per day. The owner's questions count toward it (they use the same Gemini quota),
+# but the owner is never refused. Keep it below the light model's
 # daily quota (500 on the free tier) plus Flash's (20), leaving some room for the owner.
 ANALYST_DAILY_TOTAL = env_int("ANALYST_DAILY_TOTAL", 480)
 # All guests together, per day. By default the same as the site total: no separate cap for guests.

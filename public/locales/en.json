@@ -135,11 +135,11 @@
     "guests_busy": "Too many guests right now. Please sign in with Google, or try again later."
   },
   "guestContinue": "Continue as a guest",
-  "guestNote": "No sign-in needed. Your guest portfolio is linked to this browser only. It is deleted when you choose \"Exit and delete\", or within a day after you close the browser.",
+  "guestNote": "No sign-in needed. Your guest portfolio stays in this browser only until you close it, and is deleted when you choose \"Exit and delete\", or automatically within 24 hours.",
   "guestLabel": "Guest",
   "guestExit": "Exit and delete",
   "guestExitConfirm": "Exit guest mode? Your guest portfolio and chat will be deleted.",
-  "guestBanner": "Guest mode: your portfolio is temporary. It is deleted when you choose \"Exit and delete\", or within a day after you close the browser.",
+  "guestBanner": "Guest mode: your portfolio is temporary. It is deleted when you choose \"Exit and delete\", or automatically within 24 hours.",
   "guestBannerSignIn": "Sign in with Google to keep it",
   "quotaLeft": "{0} of {1} analyst questions left today",
   "analystPrivacy": "Your question and a summary of your portfolio are sent to Google Gemini to produce the answer. Don't type personal details such as ID or account numbers.",
@@ -158,8 +158,9 @@
     "Who can see it: only you. Every account has a separate portfolio, and the server checks on every request that the data belongs to you. The site's operator can technically access the database, for maintenance only.",
     "The analyst: when you ask a question, the question and a summary of your portfolio (without your name or email) are sent to Google Gemini. The site uses Gemini's free tier, where Google may use the text to improve its products and people at Google may read it, so don't type personal details.",
     "Market prices: only asset symbols (such as AAPL) are sent to Yahoo Finance, never your quantities or identity.",
-    "Cookies: one sign-in cookie, which page scripts can't read. No ads, no tracking, no analytics.",
-    "Guests: a guest portfolio is linked to one browser and is deleted when you choose \"Exit and delete\", or within a day after the browser is closed. If you then sign in with Google to an account that is still empty, the guest portfolio moves to it.",
-    "Deleting your data: you can delete assets and clear the chat at any time, and delete your whole account with \"Delete account\" next to \"Sign out\" at the top (a guest's data is deleted with \"Exit and delete\")."
+    "Security: the sign-in cookie can't be read by page scripts and only its hash is stored, requests that change data are accepted only from this site's own pages, and the site runs only its own scripts (Content-Security-Policy). Keys and passwords stay on the server, never in your browser.",
+    "Cookies: one sign-in cookie. No ads, no tracking, no analytics.",
+    "Guests: a guest portfolio stays in one browser until it is closed, and is deleted when you choose \"Exit and delete\", or automatically within 24 hours. If you then sign in with Google to an account that is still empty, the guest portfolio moves to it.",
+    "Deleting your data: you can delete assets and clear the chat at any time, and delete your whole account with \"Delete account\" next to \"Sign out\" at the top. Your account, portfolio and chat are deleted immediately and permanently (a guest's data is deleted with \"Exit and delete\")."
   ]
 }
