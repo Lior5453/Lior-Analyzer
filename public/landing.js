@@ -322,7 +322,7 @@
   addEventListener("scroll", () => { if (!ticking) { ticking = true; requestAnimationFrame(() => { ticking = false; onScroll(); }); } }, { passive: true });
   addEventListener("resize", onScroll);
 
-  // Cards light up under the cursor (a radial glow that follows the pointer)
+  // Cards light up under the cursor (a radial glow that follows the pointer), on the landing page and the dashboard
   if (!reduceMotion) {
     document.addEventListener("pointermove", (e) => {
       const card = e.target.closest?.(".card");

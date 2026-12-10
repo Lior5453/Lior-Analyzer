@@ -7,10 +7,10 @@
   <meta name="description" content="Lior Analyzer: track an investment portfolio, backtest it against the S&amp;P 500 and ask a Google Gemini AI analyst about it.">
   <title>Lior Analyzer</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="fonts/fonts.css?v=14">
-  <link rel="stylesheet" href="styles.css?v=14">
+  <link rel="stylesheet" href="fonts/fonts.css?v=15">
+  <link rel="stylesheet" href="styles.css?v=15">
   <!-- Sets the page direction before first paint, so an English page doesn't flash right-to-left -->
-  <script src="preload.js?v=14"></script>
+  <script src="preload.js?v=15"></script>
 </head>
 <!-- body class: "is-landing" while the sign-in page is shown, "is-app" once the dashboard is shown (set by app.js) -->
 <body>
@@ -37,14 +37,45 @@
 
     <!-- The signed-in user (hidden in local mode, where there is no sign-in) -->
     <div class="user-box" id="user-box" hidden>
-      <span class="user-avatar" aria-hidden="true">●</span>
+      <span class="user-avatar" id="user-avatar" aria-hidden="true"></span>
       <span class="user-email" id="user-email" dir="ltr"></span>
       <button type="button" class="btn-secondary" id="logout-btn" data-i18n="signOut"></button>
-      <!-- Shown only to a signed-in Google user (a guest's "Exit and delete" already deletes everything) -->
-      <button type="button" class="btn-secondary btn-danger" id="delete-account" data-i18n="deleteAccount" hidden></button>
     </div>
 
-    <div class="header-controls">
+    <!-- Dashboard settings: a gear button that opens a small menu with the language, the currency
+         and (for a signed-in Google user) account deletion. Opened and closed by app.js. -->
+    <div class="settings only-app">
+      <button type="button" class="gear-btn" id="settings-btn" aria-haspopup="true" aria-expanded="false" aria-controls="settings-menu" data-i18n-aria="settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+      <div class="settings-menu" id="settings-menu" role="group" aria-labelledby="settings-title" hidden>
+        <h3 id="settings-title" data-i18n="settings"></h3>
+        <div class="settings-group">
+          <span class="settings-label" data-i18n="language"></span>
+          <!-- The language switch is moved here from the top bar when the dashboard opens (app.js, placeLangSwitch) -->
+          <div id="settings-lang-slot"></div>
+        </div>
+        <div class="settings-group">
+          <span class="settings-label" data-i18n="currency"></span>
+          <div class="toggle currency-switch" role="group" data-i18n-aria="currency">
+            <button type="button" data-currency="ILS" aria-pressed="true">
+              <span class="cur-sign" aria-hidden="true">₪</span><span data-i18n="currencyILS"></span>
+            </button>
+            <button type="button" data-currency="USD" aria-pressed="false">
+              <span class="cur-sign" aria-hidden="true">$</span><span data-i18n="currencyUSD"></span>
+            </button>
+          </div>
+        </div>
+        <!-- Shown only to a signed-in Google user (a guest's "Exit and delete" already deletes everything) -->
+        <div class="settings-group settings-account" id="settings-account" hidden>
+          <span class="settings-label" data-i18n="accountSection"></span>
+          <button type="button" class="btn-secondary btn-danger" id="delete-account" data-i18n="deleteAccountLong"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Language switch for the landing page; in the dashboard it lives in the settings menu -->
+    <div class="header-controls only-landing">
       <!-- Language switcher (Hebrew / English) -->
       <div class="toggle lang-switch" role="group" data-i18n-aria="language">
         <button type="button" data-lang="he" lang="he" aria-pressed="true">
@@ -83,14 +114,6 @@
         </button>
       </div>
       <!-- Display currency (shekel / dollar); prices are stored in shekels. Only in the app. -->
-      <div class="toggle currency-switch only-app" role="group" data-i18n-aria="currency">
-        <button type="button" data-currency="ILS" aria-pressed="true">
-          <span class="cur-sign" aria-hidden="true">₪</span><span data-i18n="currencyILS"></span>
-        </button>
-        <button type="button" data-currency="USD" aria-pressed="false">
-          <span class="cur-sign" aria-hidden="true">$</span><span data-i18n="currencyUSD"></span>
-        </button>
-      </div>
     </div>
 
     <!-- Landing page: sign-in buttons (the guest one only when the server allows guests) -->
@@ -232,7 +255,7 @@
     </section>
 
     <!-- Part 1: portfolio holdings entry -->
-    <section class="card holdings-card" aria-labelledby="form-title">
+    <section class="card add-card" aria-labelledby="form-title">
       <h2 id="form-title" data-i18n="addAsset"></h2>
       <form id="holding-form" autocomplete="off">
         <div class="form-grid">
@@ -270,13 +293,17 @@
             <input id="price" name="price" type="number" min="0" step="any" required placeholder="150">
           </div>
         </div>
+        <p class="add-tip" data-i18n="addTip"></p>
         <div class="form-actions">
           <button type="submit" class="btn-primary" id="submit-btn"></button>
           <button type="button" class="btn-secondary" id="cancel-edit" data-i18n="cancelEdit" hidden></button>
         </div>
       </form>
+    </section>
 
-      <h2 class="table-title" data-i18n="myHoldings"></h2>
+    <!-- The holdings table -->
+    <section class="card holdings-card" aria-labelledby="holdings-title">
+      <h2 class="table-title" id="holdings-title" data-i18n="myHoldings"></h2>
       <div class="table-wrap">
         <table id="holdings-table">
           <thead>
@@ -414,8 +441,8 @@
     </symbol>
   </svg>
 
-  <script src="i18n.js?v=14"></script>
-  <script src="app.js?v=14"></script>
-  <script src="landing.js?v=14"></script>
+  <script src="i18n.js?v=15"></script>
+  <script src="app.js?v=15"></script>
+  <script src="landing.js?v=15"></script>
 </body>
 </html>
