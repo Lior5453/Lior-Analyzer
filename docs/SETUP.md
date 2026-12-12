@@ -107,6 +107,7 @@ Every merge into `main` deploys the new version automatically.
 - **It refuses to start** without Google sign-in, `DATABASE_URL` and an `https://` address, so the site is never opened without accounts or with data that would be lost on restart.
 - `/healthz` answers Render's health check without touching the database, so it never wakes Neon up.
 - Security headers on every response (see [Security](../README.md#security)).
-- **Free plan limits:** the site sleeps after 15 minutes without visitors, and the first visit after that takes about a minute. The free plan includes 750 hours a month and 5 GB of outgoing traffic, far more than this site needs.
+- **Free plan limits:** by default Render puts the site to sleep after 15 minutes without visitors, and the first visit after that takes about a minute. To avoid that, the live site is monitored by [UptimeRobot](https://uptimerobot.com): a free HTTP monitor visits `https://lior-analyzer.onrender.com` every 5 minutes, so it never goes idle long enough to sleep. The home page is a static file, so these visits don't wake Neon up. Staying awake all month uses at most 744 hours, within the free plan's 750 hours a month; the plan also includes 5 GB of outgoing traffic, far more than this site needs.
+- **Keep your own copy awake:** sign up at UptimeRobot, add an **HTTP(s)** monitor with your site's address and a **5 minute** interval.
 
 

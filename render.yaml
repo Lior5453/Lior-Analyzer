@@ -5,7 +5,7 @@ services:
     name: lior-analyzer      # becomes the address: https://lior-analyzer.onrender.com
     runtime: python
     region: frankfurt        # same region as the Neon database
-    plan: free               # sleeps after 15 minutes without visitors; the first visit after that takes about a minute
+    plan: free               # sleeps after 15 idle minutes by default; an UptimeRobot ping every 5 minutes keeps it awake
     buildCommand: pip install -r requirements.txt
     startCommand: python -u server.py   # -u: print log lines right away, so they show in Render's Logs
     healthCheckPath: /healthz

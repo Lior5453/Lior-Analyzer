@@ -31,7 +31,7 @@ Sign in with Google, or click **"Continue as a guest"** to try it without an acc
 | **AI** | Google Gemini with streamed answers, conversation memory and automatic fallback between two models |
 | **Quality** | 40+ end-to-end security checks and 90+ real-browser UI checks (Playwright), strict Content-Security-Policy, deploy on every merge |
 
-> The site runs on Render's free plan: after 15 idle minutes it sleeps, so the first visit can take about a minute to load.
+> The site runs on Render's free plan, which by default puts a service to sleep after 15 idle minutes. An [UptimeRobot](https://uptimerobot.com) monitor visits the site every 5 minutes, so it stays awake and opens right away.
 
 ## What it does
 
@@ -67,7 +67,7 @@ flowchart LR
 | **Front end** | HTML, CSS, vanilla JavaScript (no frameworks or build step), SVG charts | Small, fast, and every line is understood; the charts are drawn by hand in SVG |
 | **Back end** | Python 3 standard library `http.server` (threaded) | No web framework: routing, sessions, security headers and streaming are written explicitly |
 | **Database** | **Neon** serverless PostgreSQL (`psycopg` 3 + `psycopg-pool`); SQLite for local development | Managed Postgres in the same region as the server; the pool lets Neon sleep when idle |
-| **Hosting** | **Render** web service (free plan, Frankfurt), defined in [`render.yaml`](render.yaml) | Deploys automatically on every merge into `main`; health check at `/healthz` |
+| **Hosting** | **Render** web service (free plan, Frankfurt), defined in [`render.yaml`](render.yaml) | Deploys automatically on every merge into `main`; health check at `/healthz`; kept awake by an UptimeRobot ping every 5 minutes |
 | **Sign-in** | **Google OAuth 2.0 / OpenID Connect** (authorization-code flow, written by hand) | No passwords to store; only basic scopes (`openid email profile`) |
 | **AI** | **Google Gemini** via `google-genai`: `gemini-3.6-flash` with `gemini-3.5-flash-lite` as fallback | Streaming answers, low "thinking" level for speed, automatic fallback between models |
 | **Market data** | Yahoo Finance chart API | Live prices, exchange rates and dividend-adjusted history |
