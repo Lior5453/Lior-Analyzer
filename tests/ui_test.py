@@ -36,6 +36,7 @@ MARKET = {
     "SPY": (652.0, "USD", "ETF", 0.15, 0.010), "QQQM": (245.0, "USD", "ETF", 0.18, 0.013),
     "TEVA": (35.6, "USD", "EQUITY", 0.05, 0.020), "BTC-USD": (67000.0, "USD", "CRYPTOCURRENCY", 0.45, 0.035),
     "AGG": (83.5, "USD", "ETF", 0.02, 0.003), "VTSAX": (157.0, "USD", "MUTUALFUND", 0.14, 0.010),
+    "AAPL": (342.0, "USD", "EQUITY", 0.20, 0.016), "TEVA.TA": (131.8, "ILS", "EQUITY", 0.10, 0.020),
     "USDILS=X": (3.62, "ILS", "CURRENCY", -0.02, 0.004),
 }
 POINTS = {"1mo": (22, 86400), "6mo": (126, 86400), "1y": (252, 86400), "5y": (260, 7 * 86400)}
@@ -80,7 +81,7 @@ CANNED = {
 }
 
 
-def fake_analyze(question, holdings, context_messages, lang="he", currency="ILS", light_first=False):
+def fake_analyze(question, holdings, context_messages, lang="he", currency="ILS", light_first=False, info=None):
     """Streams a canned answer in pieces, like the real model."""
     text = CANNED["en" if question and question[0].isascii() else lang]
     for word in text.split(" "):
@@ -206,6 +207,42 @@ def run_checks():
         check("app: empty portfolio message", page.is_visible("#empty-msg"))
         check("app: 4 summary cards", page.locator(".kpis .kpi").count() == 4 and page.inner_text("#kpi-value") == "—")
 
+        # The sample portfolio: one click fills an empty guest portfolio
+        check("sample: offered to a guest with an empty portfolio", page.is_visible("#sample-offer"))
+        page.click("#sample-btn")
+        page.wait_for_function("document.querySelectorAll('#holdings-table tbody tr').length === 7")
+        check("sample: one click adds 7 holdings and the offer goes away", not page.is_visible("#sample-offer"))
+        check("sample: donut and largest holding filled in", page.locator("#donut path").count() == 7 and page.inner_text("#kpi-top") != "—")
+        check("prices: the update time is shown", "המחירים עודכנו" in page.inner_text("#prices-status"))
+        # Live prices: the market moves, and the dashboard follows without a page reload
+        spy_row = "#holdings-table tbody tr:has-text('SPY')"
+        before = page.inner_text(spy_row)
+        real = MARKET["SPY"]
+        MARKET["SPY"] = (real[0] * 1.1, *real[1:])
+        server._cache.clear()
+        page.evaluate("refreshPrices()")
+        page.wait_for_function("(old) => document.querySelector('#holdings-table tbody tr').innerText !== old", arg=before)
+        check("prices: a market move updates the table", "2,596" in page.inner_text(spy_row))
+        page.wait_for_function("document.getElementById('kpi-value').textContent === document.getElementById('total-cell').textContent")
+        check("prices: the summary card follows the new total", True)
+        MARKET["SPY"] = real
+        server._cache.clear()
+        page.reload()
+        page.wait_for_function("document.querySelector('#holdings-table tbody tr')?.innerText.includes('2,360')")
+        check("prices: opening the dashboard updates them too", True)
+        # A price typed by hand is marked and never replaced
+        page.click("#holdings-table [data-edit] >> nth=0")
+        page.fill("#price", "50")
+        page.click("#submit-btn")
+        page.wait_for_selector(".manual-tag")
+        page.evaluate("refreshPrices()")
+        page.wait_for_timeout(500)
+        check("prices: a price typed by hand is kept", "50.00" in page.inner_text(spy_row) and "ידני" in page.inner_text(spy_row))
+        while page.locator("#holdings-table [data-del]").count():
+            n = page.locator("#holdings-table [data-del]").count()
+            page.click("#holdings-table [data-del] >> nth=0")
+            page.wait_for_function("(n) => document.querySelectorAll('#holdings-table [data-del]').length < n", arg=n)
+
         # Add SPY: the price and type are filled in from the (fake) market data
         page.fill("#name", "spy")
         page.wait_for_selector("#quote-status.ok", timeout=5000)
@@ -319,6 +356,7 @@ def run_checks():
         check("sign-in: email, initial and sign-out next to each other", page.inner_text("#user-avatar") == "L" and page.is_visible("#logout-btn") and page.inner_text("#logout-btn") == "יציאה")
         page.click("#settings-btn")
         check("sign-in: delete-account button in the settings menu", page.is_visible("#settings-menu #delete-account"))
+        check("sign-in: no sample portfolio offer in a real account", not page.is_visible("#sample-offer"))
         check("sign-in: no guest banner", not page.is_visible("#guest-banner"))
         page.click("#delete-account")
         check("delete account: the menu closes and the dialog opens with the button disabled", not page.is_visible("#settings-menu") and page.is_visible("#delete-dialog") and page.is_disabled("#delete-submit"))

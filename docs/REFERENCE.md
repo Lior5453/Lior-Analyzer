@@ -9,6 +9,8 @@ Details behind the [README](../README.md): the features in depth, the database s
 - Prices are converted to ILS with the live exchange rate. Prices quoted in a minor unit are converted too: TASE agorot, London pence (GBp), Johannesburg cents.
 - The asset type (stock, ETF, mutual fund, crypto) is detected automatically from Yahoo's classification, and can be changed.
 - **Cash** has its own form (a free-text name and an amount), and assets that are not on Yahoo can be added with a manual price.
+- **The saved holdings follow the market:** their prices are updated when the dashboard opens and then every minute while the page is on screen and in use (it pauses after 15 idle minutes, so a forgotten tab doesn't keep the database awake), and before every analyst question. The time of the last update is shown above the table, with the symbols that could not be updated.
+- **A price typed by hand is never replaced.** It is marked "manual" in the table; typing the symbol again in the edit form goes back to the live price. A holding from before this feature is updated only if its saved price is within 3 times the market price; otherwise its name is assumed to only resemble a Yahoo symbol.
 - A 60-second server-side cache keeps the load on the data source low.
 
 ### 🍩 Allocation chart & holdings
@@ -24,13 +26,13 @@ Details behind the [README](../README.md): the features in depth, the database s
 - Ask anything about the portfolio, or pick a preset question. The portfolio summary (holdings, values, allocation, in the selected currency) is attached to every question automatically; the user's name and email are never sent.
 - Answers **stream** word by word and arrive in the **language of the question**. A Hebrew answer reads right-to-left even on the English page.
 - **Conversation memory:** the full chat is saved in the database, and the last **10 turns** are sent with each question as a sliding context window.
-- **Two models, because of the free quotas:** Gemini 3.6 Flash allows only 20 requests a day on the free tier and Gemini 3.5 Flash-Lite allows 500 ([AI Studio → Rate limit](https://aistudio.google.com/rate-limit)). Visitors get Flash while its daily quota lasts, then Flash-Lite; the owner gets Flash-Lite, so Flash stays for visitors. Each model is the other's fallback (overload, quota or a 25-second timeout), and a model that ran out of its daily quota is skipped until the quota resets at midnight Pacific time.
+- **Two models, because of the free quotas:** Gemini 3.6 Flash allows only 20 requests a day on the free tier and Gemini 3.5 Flash-Lite allows 500 ([AI Studio → Rate limit](https://aistudio.google.com/rate-limit)). Visitors get Flash while its daily quota lasts, then Flash-Lite; the owner gets Flash-Lite, so Flash stays for visitors. Each model is the other's fallback (overload, quota or a timeout). If the first one hasn't started answering within 4 seconds, the other is asked too, the first to answer is used, and the slow one is skipped for 5 minutes. The `Server-Timing` response header names the model that answered and the milliseconds until its first piece. Also, a model that ran out of its daily quota is skipped until the quota resets at midnight Pacific time.
 - **Daily limits:** 100 questions per signed-in user, 50 per guest, 480 for the whole site (all configurable). A line under the question box appears when 5 or fewer are left. A question that got no answer isn't counted.
 - ⚠️ The analysis is for educational purposes only and is not investment advice.
 
 ### 🔐 Accounts, guests and sign-in
 - **Google sign-in:** each user gets a private portfolio and chat. Only name, email and Google account id are kept.
-- **Guest mode:** "Continue as a guest" gives a temporary portfolio linked to one browser. It stays in that browser until it is closed, and is deleted on "Exit and delete", or automatically within 24 hours. Signing in with Google from guest mode keeps the guest portfolio if the account is still empty.
+- **Guest mode:** "Continue as a guest" gives a temporary portfolio linked to one browser. It stays in that browser until it is closed, and is deleted on "Exit and delete", or automatically within 24 hours. While a guest's portfolio is empty, **Load a sample portfolio** fills it in one click with stocks, ETFs, bonds, crypto and cash at today's prices. Signing in with Google from guest mode keeps the guest portfolio if the account is still empty.
 - **Delete account:** in the ⚙ settings menu (next to "Sign out"), a signed-in user can delete the account and all its data at any time. A dialog asks them to type `DELETE` first, so it can't happen by accident.
 - **Open or invite-only:** the live site is open to everyone (`OPEN_SIGNUPS=true`). Without it, only `OWNER_EMAIL` and `ALLOWED_EMAILS` can sign in, and guests aren't offered.
 
@@ -62,7 +64,7 @@ Details behind the [README](../README.md): the features in depth, the database s
 | `users` | `id` (PK), `google_sub` (Google's account id, unique; `guest:<random>` for guests), `email`, `name`, `created_at`, `last_login_at`, `is_guest` (1 = temporary guest) |
 | `sessions` | `token_hash` (PK, SHA-256 of the cookie token), `user_id` (FK → users), `expires_at` (Unix time) |
 | `portfolios` | `id` (PK), `name`, `created_at`, `user_id` (FK → users, one portfolio per user) |
-| `holdings` | `id` (PK), `portfolio_id` (FK → portfolios), `symbol`, `asset_type` (type code, e.g. `etf`), `quantity`, `unit_price` |
+| `holdings` | `id` (PK), `portfolio_id` (FK → portfolios), `symbol`, `asset_type` (type code, e.g. `etf`), `quantity`, `unit_price`, `auto_price` (1 = follows the market, 0 = typed by hand, null = not decided yet) |
 | `chat_messages` | `id` (PK), `portfolio_id` (FK → portfolios), `role` (`user` \| `assistant`), `content`, `created_at` |
 | `analyst_usage` | `day` (`YYYY-MM-DD`, Pacific time, like Gemini's quota), `user_id`, `is_guest`, `count` - analyst questions per user per day, for the daily limits (kept 7 days; no foreign key, so a deleted guest still counts toward the day's totals) |
 | `schema_version` | `version` - the schema changes already applied |
@@ -85,7 +87,9 @@ Each user's portfolio is created automatically the first time they use the app. 
 | `GET` | `/api/quote?symbol=AAPL` | Live price from Yahoo Finance, converted to ILS, plus the asset class (`instrumentType`). Also used for the USD/ILS rate (`USDILS=X`) |
 | `GET` | `/api/compare?range=1y&currency=ILS` | Portfolio vs. 100% SPY / 100% QQQM returns (`range`: `1mo`, `6mo`, `1y`, `5y`; `currency`: `ILS`, `USD`) |
 | `GET` | `/api/portfolio` | The portfolio and its holdings |
-| `POST` | `/api/holdings` | Add a holding (at most 200 per portfolio) |
+| `POST` | `/api/prices/refresh` | Update the holdings to the current market prices and save them (`{"holdings": [...], "stale": ["XYZ"], "updated_at": 1767100000}`; `stale` = no live price right now) |
+| `POST` | `/api/portfolio/sample` | Fill a guest's empty portfolio with the sample holdings (`403` for accounts, `409` if not empty) |
+| `POST` | `/api/holdings` | Add a holding (at most 200 per portfolio). `auto_price: true` makes its price follow the market, `false` keeps it |
 | `PUT` | `/api/holdings/<id>` | Update a holding |
 | `DELETE` | `/api/holdings/<id>` | Delete a holding |
 | `POST` | `/api/analyze` | Ask the analyst (`{"question": "...", "lang": "he", "currency": "ILS"}`). The answer is streamed as NDJSON lines: `{"delta": "..."}` pieces, then `{"done": true, "quota": {...}}`. A reached daily limit returns `429` with `quota_user`, `quota_guests` or `quota_site` |

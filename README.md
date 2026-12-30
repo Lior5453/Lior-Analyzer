@@ -29,17 +29,17 @@ Sign in with Google, or click **"Continue as a guest"** to try it without an acc
 | **Back end** | Python 3 standard library (`http.server`), hand-written REST API, sessions and Google OpenID Connect; PostgreSQL (Neon) in production, SQLite locally |
 | **Front end** | Vanilla JavaScript, HTML and CSS, no framework or build step; hand-drawn SVG charts; Hebrew (RTL) and English (LTR) |
 | **AI** | Google Gemini with streamed answers, conversation memory and automatic fallback between two models |
-| **Quality** | 40+ end-to-end security checks and 90+ real-browser UI checks (Playwright), strict Content-Security-Policy, deploy on every merge |
+| **Quality** | 50+ end-to-end security checks and 100+ real-browser UI checks (Playwright), strict Content-Security-Policy, deploy on every merge |
 
 > The site runs on Render's free plan, which by default puts a service to sleep after 15 idle minutes. An [UptimeRobot](https://uptimerobot.com) monitor visits the site every 5 minutes, so it stays awake and opens right away.
 
 ## What it does
 
-- 📈 **Live prices** for any Yahoo Finance symbol (US and Tel Aviv stocks, ETFs, funds, crypto), in ₪ or $, with the asset type detected automatically.
+- 📈 **Live prices** for any Yahoo Finance symbol (US and Tel Aviv stocks, ETFs, funds, crypto), in ₪ or $, with the asset type detected automatically. The whole portfolio is updated when the dashboard opens and then every minute; a price typed by hand is kept.
 - 📊 **Backtest vs. the market:** would today's portfolio have beaten 100% SPY or 100% QQQM over 1 month to 5 years? Uses dividend-adjusted prices and historical exchange rates.
 - 🤖 **AI analyst (Google Gemini):** answers stream in word by word, in the language of the question, and remember the last 10 exchanges.
 - 📋 **Dashboard:** summary cards (value, 12-month return vs. the S&P 500, largest holding, leading asset type), an allocation chart by asset or type, and an editable holdings table.
-- 🔐 **Accounts:** Google sign-in with a private portfolio per user, a guest mode without an account, and account deletion from the ⚙ settings menu.
+- 🔐 **Accounts:** Google sign-in with a private portfolio per user, a guest mode without an account (with a **one-click sample portfolio**), and account deletion from the ⚙ settings menu.
 - ✨ **Landing page** for visitors, with scroll-driven animations built from sample data (and turned off when the system asks to reduce motion).
 - 🌐 **Hebrew and English**, a dark "neon glass" design, and a responsive layout for phone, tablet and desktop.
 
@@ -76,7 +76,7 @@ flowchart LR
 ## Engineering highlights
 
 - **No framework, on purpose.** The server is the Python standard library's `http.server`, and the front end is vanilla JavaScript with hand-drawn SVG charts. Routing, sessions, the OAuth flow, streaming and security headers are written explicitly, so every line is understood.
-- **Streaming AI answers.** The server streams Gemini's answer to the browser as NDJSON while it is generated. It fetches the first piece before replying, so if the main model is overloaded, out of quota or slow (25 s), it falls back to the second model without the user noticing.
+- **Streaming AI answers.** The server streams Gemini's answer to the browser as NDJSON while it is generated. It fetches the first piece before replying, so if the main model fails or is out of quota, it falls back to the second model without the user noticing. If the main model is only slow (4 s without a first word), the second one is asked in parallel and the faster answer wins; the slow model is then skipped for 5 minutes. A `Server-Timing` header shows which model answered and how fast.
 - **Built around free-tier limits.** Gemini Flash allows 20 requests a day and Flash-Lite 500, so visitors get Flash first and the owner gets Flash-Lite. A model that ran out of its daily quota is skipped until midnight Pacific time. Daily limits per user (100), per guest (50) and for the whole site (480) are counted atomically in the database, and a question that got no answer is refunded.
 - **One codebase, two databases.** PostgreSQL (Neon) in production and SQLite for local development, behind a small adapter, with numbered schema migrations applied once on startup. The connection pool closes idle connections so Neon can sleep and save free compute hours.
 - **Tested like a product.** `tests/smoke_test.py` attacks the API (cross-user access, CSRF, forged sign-in links, input validation), and `tests/ui_test.py` drives a real Chromium through every button on desktop, tablet and phone, with Google, Yahoo Finance and Gemini faked so it runs offline.
@@ -121,14 +121,14 @@ python tests/smoke_test.py                        # SQLite, no accounts or keys 
 python tests/smoke_test.py "postgresql://..."     # the same checks against an empty TEST PostgreSQL database
 
 pip install playwright && playwright install chromium
-python tests/ui_test.py                           # clicks through the whole site in a real browser (90+ checks)
+python tests/ui_test.py                           # clicks through the whole site in a real browser (100+ checks)
 python tests/ui_test.py --serve                   # only start the test server, to look around at http://localhost:8766
 python tests/capture_media.py                     # remake the dashboard screenshots and docs/demo.mp4 (needs ffmpeg)
 ```
 
-The smoke test starts the server with a fake Google sign-in and runs 40+ end-to-end checks: users can't read, change or delete each other's data; CSRF and forged sign-in links are rejected; input validation and security headers; `.env` and server code are never served; the full guest flow (enter, exit, sign in and keep the portfolio, expiry cleanup, guest cap); and account deletion (every row of the user is gone, every browser is signed out, other users are untouched). It ends with `FAILURES: []`.
+The smoke test starts the server with a fake Google sign-in and runs 50+ end-to-end checks: users can't read, change or delete each other's data; CSRF and forged sign-in links are rejected; input validation and security headers; `.env` and server code are never served; the full guest flow (enter, exit, sign in and keep the portfolio, expiry cleanup, guest cap); live price updates and the sample portfolio; the race between the two Gemini models; and account deletion (every row of the user is gone, every browser is signed out, other users are untouched). It ends with `FAILURES: []`.
 
-The UI test runs the real server with fake Google sign-in, fake Yahoo Finance prices and a fake Gemini, then uses a real Chromium to click every button: the landing page's animations and language switch, guest mode, the settings menu (opening, closing with Escape or a click outside, language, currency), adding / editing / deleting assets (including cash), the summary cards, every chart view and comparison range, the analyst (suggested questions, typed questions, history after reload, clearing), signing in with Google, deleting the account, the privacy page, and, on a phone and a tablet with the real Content-Security-Policy, no sideways scrolling and a settings menu that fits the screen. It fails on any JavaScript error.
+The UI test runs the real server with fake Google sign-in, fake Yahoo Finance prices and a fake Gemini, then uses a real Chromium to click every button: the landing page's animations and language switch, guest mode, the sample portfolio, live price updates, the settings menu (opening, closing with Escape or a click outside, language, currency), adding / editing / deleting assets (including cash), the summary cards, every chart view and comparison range, the analyst (suggested questions, typed questions, history after reload, clearing), signing in with Google, deleting the account, the privacy page, and, on a phone and a tablet with the real Content-Security-Policy, no sideways scrolling and a settings menu that fits the screen. It fails on any JavaScript error.
 
 ## Project structure
 

@@ -11,6 +11,8 @@ Serves the site's static files (public/) and adds API endpoints:
   GET    /api/compare?range=1y&currency=ILS   portfolio performance vs. 100% SPY / 100% QQQM
                                      (range: 1mo, 6mo, 1y, 5y; currency: ILS or USD)
   GET    /api/portfolio            the user's portfolio and its holdings
+  POST   /api/prices/refresh       update the holdings' prices from Yahoo Finance
+  POST   /api/portfolio/sample     fill a guest's empty portfolio with a sample one
   POST   /api/holdings             add a holding
   PUT    /api/holdings/<id>        update a holding
   DELETE /api/holdings/<id>        delete a holding
@@ -38,6 +40,7 @@ import json
 import logging
 import math
 import os
+import queue
 import re
 import secrets
 import signal
@@ -48,6 +51,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -379,9 +383,15 @@ MIGRATIONS = [
             );
         """,
     }),
+    # Whether a holding's price follows the market: 1 = yes, 0 = the user typed it by hand,
+    # NULL = added before this column existed (decided on the first refresh, see refresh_prices).
+    (5, {
+        "sqlite": "ALTER TABLE holdings ADD COLUMN auto_price INTEGER;",
+        "postgres": "ALTER TABLE holdings ADD COLUMN auto_price INTEGER;",
+    }),
 ]
 
-HOLDING_COLUMNS = "id, portfolio_id, symbol, asset_type, quantity, unit_price"
+HOLDING_COLUMNS = "id, portfolio_id, symbol, asset_type, quantity, unit_price, auto_price"
 
 
 def hide_passwords(text):
@@ -725,7 +735,10 @@ def validate_holding(data):
         raise ValueError("quantity and unit_price must be finite numbers")
     if quantity < 0 or unit_price < 0:
         raise ValueError("quantity and unit_price must be non-negative")
-    return {"symbol": symbol, "asset_type": asset_type, "quantity": quantity, "unit_price": unit_price}
+    # Does the price follow the market? Left out by the caller -> decided on the first refresh
+    auto_price = data.get("auto_price")
+    auto_price = None if auto_price is None else int(bool(auto_price))
+    return {"symbol": symbol, "asset_type": asset_type, "quantity": quantity, "unit_price": unit_price, "auto_price": auto_price}
 
 
 def create_holding(user_id, fields):
@@ -736,9 +749,9 @@ def create_holding(user_id, fields):
         if count >= MAX_HOLDINGS:
             raise ValueError(f"a portfolio can hold at most {MAX_HOLDINGS} assets")
         return dict(conn.execute(
-            "INSERT INTO holdings (portfolio_id, symbol, asset_type, quantity, unit_price) VALUES (?, ?, ?, ?, ?) "
+            "INSERT INTO holdings (portfolio_id, symbol, asset_type, quantity, unit_price, auto_price) VALUES (?, ?, ?, ?, ?, ?) "
             f"RETURNING {HOLDING_COLUMNS}",
-            (portfolio_id, fields["symbol"], fields["asset_type"], fields["quantity"], fields["unit_price"]),
+            (portfolio_id, fields["symbol"], fields["asset_type"], fields["quantity"], fields["unit_price"], fields["auto_price"]),
         ).fetchone())
 
 
@@ -746,9 +759,9 @@ def update_holding(user_id, holding_id, fields):
     """Updates one of the user's holdings. Returns the updated row, or None if the user has no such holding."""
     with get_connection() as conn:
         row = conn.execute(
-            "UPDATE holdings SET symbol = ?, asset_type = ?, quantity = ?, unit_price = ? "
+            "UPDATE holdings SET symbol = ?, asset_type = ?, quantity = ?, unit_price = ?, auto_price = ? "
             f"WHERE id = ? AND portfolio_id = ? RETURNING {HOLDING_COLUMNS}",
-            (fields["symbol"], fields["asset_type"], fields["quantity"], fields["unit_price"],
+            (fields["symbol"], fields["asset_type"], fields["quantity"], fields["unit_price"], fields["auto_price"],
              holding_id, portfolio_id_for(conn, user_id)),
         ).fetchone()
         return dict(row) if row else None
@@ -932,6 +945,10 @@ LIGHT_MODEL = os.environ.get("GEMINI_LIGHT_MODEL", "gemini-3.5-flash-lite")
 THINKING_LEVEL = os.environ.get("GEMINI_THINKING_LEVEL", "low")
 # Max wait for Gemini to respond (or between two streamed pieces) before falling back to the backup model
 REQUEST_TIMEOUT_MS = 25_000
+# If the first model hasn't started answering by now, the backup is asked too and the faster one is used
+HEDGE_SECONDS = 4
+# A model that lost that race is skipped for a while, so the next questions don't wait for it again
+SLOW_COOLDOWN = 300
 RETRYABLE_CODES = {429, 500, 503, 504}
 # After a model answers 429 (quota reached), questions skip it: until midnight Pacific time when
 # its daily quota ran out (Gemini resets daily quotas then), or for a minute when it was the
@@ -1036,12 +1053,14 @@ def build_contents(question, holdings, context_messages, currency="ILS"):
     return contents
 
 
-def analyze_stream(question, holdings, context_messages, lang="he", currency="ILS", light_first=False):
+def analyze_stream(question, holdings, context_messages, lang="he", currency="ILS", light_first=False, info=None):
     """Asks Gemini and yields the answer in pieces as they are generated (streaming).
 
     The first piece is fetched before anything is yielded, so a failure of the primary model
     (overload / timeout) still falls back to the backup model, and API errors are raised
-    before the reply to the browser has started. Yields nothing if the response was blocked or empty.
+    before the reply to the browser has started. A model that is only slow doesn't hold the user
+    up either: after HEDGE_SECONDS the backup is asked as well, and the first to answer is used.
+    `info` (a dict) receives the model that answered and the milliseconds until its first piece. Yields nothing if the response was blocked or empty.
     """
     contents = build_contents(question, holdings, context_messages, currency)
     config = genai_types.GenerateContentConfig(
@@ -1057,30 +1076,62 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
     resting = [m for m in models if _model_blocked_until.get(m, 0) > time.time()]
     if len(resting) < len(models):  # if every model is resting, try them anyway
         models = [m for m in models if m not in resting]
-    for i, model in enumerate(models):
-        is_last = i == len(models) - 1
+    results = queue.Queue()  # (model, seconds, first piece, remaining pieces, error)
+    started = {}
+
+    def ask(model):
+        """Starts one model in its own thread; its first piece (or error) goes to the queue."""
+        started[model] = time.monotonic()
+
+        def run():
+            first = chunks = error = None
+            try:
+                chunks = gemini_client().models.generate_content_stream(model=model, contents=contents, config=config)
+                first = next((c.text for c in chunks if c.text), None)
+            except Exception as e:
+                error = e
+            results.put((model, time.monotonic() - started[model], first, chunks, error))
+        threading.Thread(target=run, daemon=True).start()
+
+    waiting = list(models)
+    ask(waiting.pop(0))
+    running = 1
+    while True:
         try:
-            chunks = gemini_client().models.generate_content_stream(model=model, contents=contents, config=config)
-            first = next((c.text for c in chunks if c.text), None)
-        except genai_errors.APIError as e:
-            if e.code == 429:
-                block_model(model, e)
-            if e.code in RETRYABLE_CODES and not is_last:
-                print(f"[analyst] {model} returned {e.code}, falling back")
-                continue
-            raise
-        except Exception as e:  # timeout / network error
-            if not is_last:
-                print(f"[analyst] {model} failed ({type(e).__name__}), falling back")
-                continue
-            raise
-        if first is None:  # blocked or empty
-            return
-        yield first
-        for chunk in chunks:
-            if chunk.text:
-                yield chunk.text
+            model, seconds, first, chunks, error = results.get(timeout=HEDGE_SECONDS if waiting else None)
+        except queue.Empty:  # slow: ask the backup too, and use whichever answers first
+            print(f"[analyst] no answer in {HEDGE_SECONDS}s, asking {waiting[0]} too")
+            ask(waiting.pop(0))
+            running += 1
+            continue
+        running -= 1
+        if error is None:
+            break
+        print(f"[analyst] {model} failed after {seconds:.1f}s ({getattr(error, 'code', None) or type(error).__name__})")
+        if isinstance(error, genai_errors.APIError):
+            if error.code == 429:
+                block_model(model, error)
+            if error.code not in RETRYABLE_CODES:
+                raise error
+        if waiting:
+            ask(waiting.pop(0))
+            running += 1
+        elif not running:
+            raise error
+
+    print(f"[analyst] {model} answered after {seconds:.1f}s")
+    if running:
+        for slow in started:
+            if started[slow] < started[model]:  # it was asked first, and is still silent
+                _model_blocked_until[slow] = max(_model_blocked_until.get(slow, 0), time.time() + SLOW_COOLDOWN)
+    if first is None:  # blocked or empty
         return
+    if info is not None:
+        info.update(model=model, ms=round((time.monotonic() - started[models[0]]) * 1000))
+    yield first
+    for chunk in chunks:
+        if chunk.text:
+            yield chunk.text
 
 
 # ======================================================================
@@ -1164,6 +1215,89 @@ def quote(symbol):
         # Yahoo's asset class, e.g. EQUITY, ETF, MUTUALFUND, CRYPTOCURRENCY (used to pre-select the asset type)
         "instrumentType": meta.get("instrumentType"),
     }
+
+
+# ---------- Live portfolio prices ----------
+QUOTE_WORKERS = 8  # quotes fetched at the same time
+REFRESH_TIMEOUT = 12  # seconds; whatever has not arrived by then keeps its last known price
+LEGACY_PRICE_RATIO = 3
+_quote_pool = ThreadPoolExecutor(QUOTE_WORKERS, thread_name_prefix="quote")
+
+
+def live_quotes(symbols, timeout=REFRESH_TIMEOUT):
+    """Fetches several quotes in parallel. Returns {symbol: quote}, without the ones that failed or are unknown."""
+    jobs = {_quote_pool.submit(quote, symbol): symbol for symbol in symbols}
+    done, late = wait(jobs, timeout=timeout)
+    for job in late:
+        job.cancel()
+    quotes = {}
+    for job in done:
+        if job.exception():
+            print(f"[quote] {jobs[job]} failed: {type(job.exception()).__name__}: {job.exception()}")
+        elif job.result():
+            quotes[jobs[job]] = job.result()
+    return quotes
+
+
+def refresh_prices(user_id, timeout=REFRESH_TIMEOUT):
+    """Updates the user's holdings to the current market prices and saves them.
+
+    Cash and prices typed by hand are left alone. Returns (holdings, stale), where stale lists the
+    symbols that should have been updated but had no live price; they keep the last known one.
+    """
+    holdings = list_holdings(user_id)
+    live = [h for h in holdings if h["asset_type"] != CASH_ASSET_TYPE and h["auto_price"] != 0 and len(h["symbol"]) <= 30]
+    quotes = live_quotes({h["symbol"] for h in live}, timeout)
+    changes, stale = [], []
+    for h in live:
+        found = quotes.get(h["symbol"])
+        if not found:
+            if h["auto_price"]:
+                stale.append(h["symbol"])
+            continue
+        price, old = found["priceILS"], h["unit_price"]
+        if h["auto_price"] is None:
+            # An older holding: we don't know if its price was typed by hand. A price far from the
+            # market means its name only happens to match a Yahoo symbol, so it is kept as it is.
+            same_asset = not old or 1 / LEGACY_PRICE_RATIO < price / old < LEGACY_PRICE_RATIO
+            h["auto_price"] = int(same_asset)
+        elif price == old:
+            continue
+        if h["auto_price"]:
+            h["unit_price"] = price
+        changes.append((h["unit_price"], h["auto_price"], h["id"], h["symbol"]))
+    if changes:
+        with get_connection() as conn:
+            # The conditions skip a holding the user edited while the prices were on their way
+            conn.executemany("UPDATE holdings SET unit_price = ?, auto_price = ? "
+                             "WHERE id = ? AND symbol = ? AND COALESCE(auto_price, 1) = 1", changes)
+    return holdings, stale
+
+
+# ---------- Sample portfolio (guests) ----------
+# (symbol, asset type, quantity): a mix that shows every part of the dashboard
+SAMPLE_HOLDINGS = [("SPY", "etf", 12), ("QQQM", "etf", 20), ("AAPL", "stocks", 15), ("TEVA.TA", "stocks", 120),
+                   ("AGG", "bonds", 40), ("BTC-USD", "crypto", 0.05)]
+SAMPLE_CASH = ("עו״ש", 15000)  # shown as "Checking account" on the English page (cashNames in en.json)
+
+
+def add_sample_portfolio(user_id):
+    """Fills an empty portfolio with the sample holdings at today's prices. Returns the number added.
+
+    Raises ValueError if the portfolio isn't empty, RuntimeError if there are no market prices.
+    """
+    quotes = live_quotes({symbol for symbol, _, _ in SAMPLE_HOLDINGS})
+    if not quotes:
+        raise RuntimeError("no market prices")
+    rows = [(symbol, kind, quantity, quotes[symbol]["priceILS"], 1) for symbol, kind, quantity in SAMPLE_HOLDINGS if symbol in quotes]
+    rows.append((SAMPLE_CASH[0], CASH_ASSET_TYPE, SAMPLE_CASH[1], 1, 0))
+    with get_connection() as conn:
+        portfolio_id = portfolio_id_for(conn, user_id)
+        if conn.execute("SELECT COUNT(*) AS n FROM holdings WHERE portfolio_id = ?", (portfolio_id,)).fetchone()["n"]:
+            raise ValueError("the portfolio is not empty")
+        conn.executemany("INSERT INTO holdings (portfolio_id, symbol, asset_type, quantity, unit_price, auto_price) "
+                         "VALUES (?, ?, ?, ?, ?, ?)", [(portfolio_id, *row) for row in rows])
+    return len(rows)
 
 
 # ---------- Historical comparison (portfolio vs. benchmarks) ----------
@@ -1475,6 +1609,11 @@ class Handler(SimpleHTTPRequestHandler):
         path = parsed.path
         if path == "/api/analyze":
             return self.handle_analyze()
+        if path == "/api/prices/refresh":
+            holdings, stale = refresh_prices(self.user_id)
+            return self.send_json(200, {"holdings": holdings, "stale": stale, "updated_at": int(time.time())})
+        if path == "/api/portfolio/sample":
+            return self.handle_sample()
         if path == "/api/holdings":
             try:
                 holding = create_holding(self.user_id, self.read_holding())
@@ -1511,6 +1650,18 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_json(200, {"ok": True})
 
     # ---------- Handlers ----------
+    def handle_sample(self):
+        """POST /api/portfolio/sample: a guest's empty portfolio is filled with sample holdings."""
+        if not get_user(self.user_id)["is_guest"]:
+            return self.send_json(403, {"error": "guests_only"})
+        try:
+            add_sample_portfolio(self.user_id)
+        except ValueError:
+            return self.send_json(409, {"error": "not_empty"})
+        except RuntimeError:
+            return self.send_json(502, {"error": "data_unavailable"})
+        self.send_json(201, get_portfolio(self.user_id))
+
     def handle_quote(self, parsed):
         """GET /api/quote?symbol=...: the live price from Yahoo Finance."""
         symbol = urllib.parse.parse_qs(parsed.query).get("symbol", [""])[0].strip().upper()
@@ -1556,10 +1707,11 @@ class Handler(SimpleHTTPRequestHandler):
         except QuotaExceeded as e:
             return self.send_json(429, {"error": str(e), "quota": quota_status(user)})
         # The portfolio and the context window are read from the database (the source of truth).
-        holdings = list_holdings(self.user_id)
+        holdings, _ = refresh_prices(self.user_id, timeout=4)  # usually instant: prices are cached for a minute
         context_messages = get_context_window(self.user_id)
+        info = {}  # filled in by analyze_stream: which model answered, and how fast
         owner = user_limit(user) is None  # the owner (no limit) gets Flash-Lite first
-        stream = analyze_stream(question, holdings, context_messages, lang, currency, light_first=owner)
+        stream = analyze_stream(question, holdings, context_messages, lang, currency, light_first=owner, info=info)
         try:
             first = next(stream, None)  # errors before the answer starts get a normal JSON error reply
         except genai_errors.APIError as e:
@@ -1583,6 +1735,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Accel-Buffering", "no")
+        if info:  # visible in the browser's developer tools (Network -> Timing)
+            self.send_header("Server-Timing", f'gemini;desc="{info["model"]}";dur={info["ms"]}')
         self.end_headers()
         self.close_connection = True  # no Content-Length: the end of the reply is marked by closing the connection
         parts = []

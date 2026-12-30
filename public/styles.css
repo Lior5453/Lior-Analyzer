@@ -446,6 +446,14 @@ body.is-app .holdings-card { animation-delay: 0.36s !important; }
 body.is-app .add-card { animation-delay: 0.44s !important; }
 @keyframes rise-in { from { opacity: 0; transform: translateY(18px); } }
 
+/* The sample portfolio offer (guests with an empty portfolio) */
+.sample-offer { display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; margin: 16px -4px 0; border-color: rgba(168, 85, 247, 0.45); }
+.sample-offer[hidden] { display: none; }
+.sample-offer h2 { margin: 0 0 4px; }
+.sample-offer p { margin: 0; color: var(--text-secondary); font-size: 0.9rem; line-height: 1.5; }
+.sample-offer > div { flex: 1 1 260px; }
+.sample-offer .sample-error { color: var(--danger); margin-top: 6px; }
+
 /* Summary cards */
 .kpi { padding: 18px 20px; }
 .kpi-label { color: var(--text-muted); font-size: 0.85rem; }
@@ -466,6 +474,8 @@ select option { background: var(--surface-solid); color: var(--text-primary); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: rgba(168, 85, 247, 0.6); box-shadow: 0 0 0 4px rgba(168, 85, 247, 0.12); }
 input::placeholder, textarea::placeholder { color: #5d6288; }
 html[dir="rtl"] #name { text-align: right; }
+/* The Hebrew placeholder reads right-to-left; a typed symbol stays left-to-right */
+html[dir="rtl"] #name:placeholder-shown { direction: rtl; }
 .form-actions { display: flex; gap: 8px; }
 .quote-status { margin: 0; min-height: 1.3em; font-size: 0.78rem; color: var(--text-muted); }
 .quote-status.ok { color: var(--text-secondary); }
@@ -483,6 +493,10 @@ input.auto-filled, select.auto-filled { border-color: rgba(52, 211, 153, 0.6); }
 .add-tip::before { content: "💡 "; }
 
 /* Holdings table */
+.table-head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
+.prices-status { font-size: 0.78rem; color: var(--text-muted); }
+.prices-status.warn { color: #fbbf24; }
+.manual-tag { font-family: var(--font); font-size: 0.68rem; color: var(--text-muted); border: 1px solid var(--border); border-radius: 6px; padding: 1px 5px; margin-inline-start: 6px; }
 .table-wrap { overflow-x: auto; position: relative; }
 table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 th, td { padding: 10px 8px; text-align: start; border-bottom: 1px solid rgba(255, 255, 255, 0.06); white-space: nowrap; }
