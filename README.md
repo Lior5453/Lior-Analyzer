@@ -167,7 +167,7 @@ Lior-Analyzer/
 ├── public/              # Front end (the only folder served to the browser)
 │   ├── index.html       # Page structure (no text of its own: all text comes from locales/)
 │   ├── app.js           # Holdings, summary cards, charts, comparison, currency, analyst chat, account controls
-│   ├── landing.js       # The landing page's animations (sample data only)
+│   ├── landing.js       # The landing page's self-drawing charts and animations (sample data only)
 │   ├── i18n.js          # Loads the translation files and switches language and direction
 │   ├── preload.js       # Sets the page direction before first paint
 │   ├── styles.css       # The dark "neon glass" design, animations, responsive layout

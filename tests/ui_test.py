@@ -155,16 +155,13 @@ def run_checks():
         check("landing: top bar becomes solid after scrolling", "solid" in page.get_attribute("#topbar", "class"))
         check("landing: architecture diagram has 7 parts", page.locator("#lp-arch-svg .arch-node").count() == 7)
         check("landing: 4 stats and 3 backtest steps", page.locator("#lp-stats .stat").count() == 4 and page.locator("#lp-steps .step").count() == 3)
-        # Backtest: the chart is revealed by scrolling through its section
-        top = page.evaluate("document.getElementById('lp-backtest').offsetTop")
-        page.evaluate(f"scrollTo(0, {top} + 50)")
-        page.wait_for_timeout(300)
-        w1 = float(page.get_attribute("#lp-bt .reveal-rect", "width"))
-        page.evaluate(f"scrollTo(0, {top} + document.getElementById('lp-backtest').offsetHeight * 0.55)")
-        page.wait_for_timeout(300)
-        w2 = float(page.get_attribute("#lp-bt .reveal-rect", "width"))
-        check("landing: backtest chart draws as the page scrolls", w2 > w1 + 100)
-        check("landing: backtest readout updates", page.inner_text("#lp-ro0") != "+0.0%")
+        # Backtest: the chart waits, then draws itself once when it comes into view, without holding the page
+        check("landing: backtest chart waits until it is in view", float(page.get_attribute("#lp-bt .reveal-rect", "width")) == 0)
+        check("landing: backtest section is no taller than the screen", page.evaluate("document.getElementById('lp-backtest').offsetHeight <= innerHeight"))
+        page.locator("#lp-bt").scroll_into_view_if_needed()
+        page.wait_for_selector("#lp-bt.done", timeout=10000)
+        check("landing: backtest chart draws itself when in view", float(page.get_attribute("#lp-bt .reveal-rect", "width")) == 760)
+        check("landing: backtest readout ends on the full-year return", "21.4%" in page.inner_text("#lp-ro0"))
         # Section links scroll to their sections
         for link in ["#lp-ai", "#lp-arch", "#lp-backtest", "#lp-top"]:
             check(f"landing: section {link} exists for its nav link", page.locator(link).count() == 1)

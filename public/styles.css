@@ -218,7 +218,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 /* ======================================================================
    Landing page
    ====================================================================== */
-.landing { position: relative; z-index: 1; overflow-x: clip; } /* clip (not hidden) keeps the sticky backtest working */
+.landing { position: relative; z-index: 1; overflow-x: clip; }
+.landing > section { scroll-margin-top: 110px; } /* the top bar's links stop below the bar, not under it */
 .tilt > div, .pv-row > *, .kpis > * { min-width: 0; }
 .wrap { width: min(1240px, calc(100% - 40px)); margin: 0 auto; }
 .hero { padding: 90px 20px 0; text-align: center; }
@@ -309,9 +310,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 [data-reveal] { opacity: 0; transform: translateY(40px); transition: opacity 0.9s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
 [data-reveal].in { opacity: 1; transform: none; }
 
-/* Backtest (sticky while its tall section scrolls past) */
-.scrolly { height: 260vh; position: relative; }
-.sticky { position: sticky; top: 0; height: 100vh; display: grid; grid-template-columns: 1fr 1.5fr; gap: 50px; align-items: center; }
+/* Backtest (its chart draws itself when it comes into view) */
+.backtest { display: grid; grid-template-columns: 1fr 1.5fr; gap: 50px; align-items: center; margin-top: 140px; }
 .steps { list-style: none; padding: 0; margin: 26px 0 0; display: flex; flex-direction: column; gap: 12px; }
 .step { display: flex; gap: 14px; align-items: flex-start; padding: 13px 16px; border-radius: 14px; border: 1px solid transparent; color: var(--text-muted); transition: 0.4s; }
 .step b { font: 600 0.8rem var(--font-num); width: 28px; height: 28px; flex: none; border-radius: 8px; display: grid; place-items: center; border: 1px solid var(--border); }
@@ -333,7 +333,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 #lp-bt.done .end-dot { visibility: visible; }
 
 /* The analyst demo */
-.ai-sec { display: grid; grid-template-columns: 1fr 1.15fr; gap: 60px; align-items: center; margin-top: 60px; }
+.ai-sec { display: grid; grid-template-columns: 1fr 1.15fr; gap: 60px; align-items: center; margin-top: 140px; }
 .features { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 28px; }
 .features > div { padding: 16px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface-1); font-size: 0.9rem; color: var(--text-secondary); line-height: 1.5; }
 .features b { display: block; color: #fff; margin-bottom: 4px; font-size: 0.95rem; }
@@ -647,8 +647,8 @@ tfoot td { font-weight: 700; border-bottom: none; }
   .landing-links { display: none; }
   .pv-row, .pv-row-2 { grid-template-columns: 1fr; }
   .pv-row-2 .pv-chat { display: none; }
-  .sticky { grid-template-columns: 1fr; gap: 24px; align-content: center; }
-  .sticky .desc, .sticky .steps { display: none; }
+  .backtest { grid-template-columns: 1fr; gap: 24px; margin-top: 90px; }
+  .backtest .steps { display: none; }
   .ai-sec, .login-sec { grid-template-columns: 1fr; gap: 40px; }
   .stats { grid-template-columns: repeat(2, 1fr); }
 }

@@ -163,19 +163,17 @@
       <div class="stats" id="lp-stats"></div>
     </div>
 
-    <!-- Backtest: the chart draws itself as the section scrolls past (sticky) -->
-    <section class="scrolly" id="lp-backtest" aria-labelledby="lp-bt-title">
-      <div class="sticky wrap">
-        <div>
-          <div class="eyebrow"><span class="mono">01</span><span data-i18n="lpBtEyebrow"></span></div>
-          <h2 class="title" id="lp-bt-title"><span data-i18n="lpBtTitle1"></span> <span class="grad" data-i18n="lpBtTitle2"></span></h2>
-          <p class="desc" data-i18n="lpBtDesc"></p>
-          <ol class="steps" id="lp-steps"></ol>
-        </div>
-        <div class="card bigchart">
-          <div class="readout" id="lp-readout"></div>
-          <svg id="lp-bt" class="line-chart" role="img" aria-hidden="true"></svg>
-        </div>
+    <!-- Backtest: the chart draws itself once, when it comes into view (landing.js) -->
+    <section class="wrap backtest" id="lp-backtest" aria-labelledby="lp-bt-title">
+      <div>
+        <div class="eyebrow"><span class="mono">01</span><span data-i18n="lpBtEyebrow"></span></div>
+        <h2 class="title" id="lp-bt-title"><span data-i18n="lpBtTitle1"></span> <span class="grad" data-i18n="lpBtTitle2"></span></h2>
+        <p class="desc" data-i18n="lpBtDesc"></p>
+        <ol class="steps" id="lp-steps"></ol>
+      </div>
+      <div class="card bigchart">
+        <div class="readout" id="lp-readout"></div>
+        <svg id="lp-bt" class="line-chart" role="img" aria-hidden="true"></svg>
       </div>
     </section>
 

@@ -124,10 +124,8 @@ def video(browser):
     glide(1500, 1800)                              # ticker and stats
     page.wait_for_timeout(1000)
     bt = top("#lp-backtest")
-    bt_height = page.evaluate("document.getElementById('lp-backtest').offsetHeight")
-    glide(bt, 1200)
-    glide(bt + bt_height - 900, 5200)              # the backtest draws while scrolling
-    page.wait_for_timeout(600)
+    glide(bt - 200, 1200)
+    page.wait_for_timeout(3200)                    # the backtest draws itself
     glide(top("#lp-ai") - 110, 1600)
     page.wait_for_timeout(5500)                    # the analyst demo streams
     glide(top("#lp-arch") - 60, 1600)
