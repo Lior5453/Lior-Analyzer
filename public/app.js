@@ -9,6 +9,7 @@ const OTHER_SLICE = "__other__"; // key of the grouped "Other" slice
 
 const state = {
   holdings: [],
+  loaded: false, // the portfolio has arrived from the server
   groupBy: "name",
   editingId: null,
   // Display currency. Prices are stored in ILS; USD amounts are converted with the live rate.
@@ -25,6 +26,7 @@ const tooltip = $("#tooltip");
 // ILS <-> display currency
 const toDisplay = (ils) => (state.currency === "USD" ? ils / state.usdIls : ils);
 const fromDisplay = (amount) => (state.currency === "USD" ? amount * state.usdIls : amount);
+// The display currency's sign, for the form labels
 const currencySign = () => (state.currency === "USD" ? "$" : "₪");
 
 // Number formatters follow the current language and currency (rebuilt when either changes).
@@ -39,6 +41,7 @@ function makeFormatters() {
   moneyRaw = whole;
   number = new Intl.NumberFormat(locale(), { maximumFractionDigits: 4 });
 }
+// A share as text: 0.123 -> "12.3%"
 const pct = (v) => (v * 100).toFixed(1) + "%";
 
 // ---------- Server API (holdings) ----------
@@ -75,6 +78,7 @@ function setMode(mode) {
   document.dispatchEvent(new CustomEvent("modechange", { detail: mode }));
 }
 
+// Shows the landing page with the sign-in card (no user, or the session expired)
 function showLogin() {
   $("#app").hidden = true;
   $("#user-box").hidden = true;
@@ -84,6 +88,7 @@ function showLogin() {
   showGuestEntry();
 }
 
+// Shows why the last sign-in failed, in the current language
 function updateLoginError() {
   const el = $("#login-error");
   el.hidden = !authError;
@@ -109,6 +114,7 @@ function showApp(me) {
   updateUserBox();
 }
 
+// The top bar's user name and sign-out button, in the current language
 function updateUserBox() {
   if ($("#user-box").hidden) return;
   if (isGuest) {
@@ -233,9 +239,10 @@ async function loadPortfolio() {
 // The server updates the saved prices from Yahoo Finance when the dashboard opens and then once a
 // minute, while the page is on screen and in use (so a forgotten tab doesn't keep the database awake).
 const REFRESH_MS = 60_000;
-const IDLE_MS = 15 * 60_000;
+const IDLE_MS = 15 * 60_000; // no mouse, touch, key or scroll for this long = not in use
 const live = { busy: false, last: 0, updatedAt: null, stale: [], activeAt: Date.now() };
 
+// Asks the server for current prices and redraws; on failure the last known prices stay
 async function refreshPrices() {
   if (live.busy || !state.holdings.length) return;
   live.busy = true;
@@ -271,6 +278,7 @@ function renderPriceStatus() {
   el.classList.toggle("warn", live.stale.length > 0);
 }
 
+// Runs every few seconds: refreshes when a minute has passed and the page is in use
 function refreshIfDue() {
   const inUse = !document.hidden && Date.now() - live.activeAt < IDLE_MS;
   if (inUse && !$("#app").hidden && Date.now() - live.last >= REFRESH_MS) refreshPrices();
@@ -299,6 +307,7 @@ sampleBtn.addEventListener("click", async () => {
   }
 });
 
+// A holding's value and the whole portfolio's value, in ILS
 const valueOf = (h) => h.quantity * h.price;
 const total = () => state.holdings.reduce((s, h) => s + valueOf(h), 0);
 
@@ -434,6 +443,7 @@ form.price.addEventListener("input", () => {
   form.price.classList.remove("auto-filled");
 });
 
+// "Add to portfolio", or "Save changes" while editing
 const updateSubmitLabel = () => { $("#submit-btn").textContent = t(state.editingId ? "saveChanges" : "addToPortfolio"); };
 
 // Clears the form and leaves edit mode
@@ -513,6 +523,7 @@ function largestBy(key) {
   return [...sums.entries()].sort((a, b) => b[1] - a[1])[0];
 }
 
+// Fills the four cards
 function renderKpis() {
   const sum = total();
   const n = state.holdings.length;
@@ -644,6 +655,7 @@ tbody.addEventListener("click", (e) => {
   if (del) remove(del.dataset.del);
 });
 
+// Donut geometry (SVG units): center, outer and inner radius
 const CX = 120, CY = 120, R_OUT = 110, R_IN = 74;
 const GAP = 0.012; // small gap between slices (in radians)
 
@@ -696,6 +708,7 @@ function renderChart() {
 }
 
 // ---------- Hover (tooltip) ----------
+// Highlights slice i and shows its tooltip, at the cursor (evt) or at the top of the chart; -1 = none
 function highlight(i, evt) {
   const list = renderChart.list || [];
   const s = list[i];
@@ -761,6 +774,7 @@ const CMP = { w: 400, h: 230, left: 44, right: 62, top: 12, bottom: 26 };
 const compareState = { range: "1y", data: null, cache: {}, seq: 0 };
 // The left-to-right mark keeps the sign in front of the number inside Hebrew text
 const signedPct = (v) => "\u200E" + (v >= 0 ? "+" : "−") + Math.abs(v * 100).toFixed(1) + "%";
+// Dates for the chart's axis and tooltip
 const shortDate = (t, withYear) =>
   new Date(t * 1000).toLocaleDateString(locale(), withYear ? { month: "short", year: "numeric" } : { day: "numeric", month: "short" });
 
@@ -951,6 +965,7 @@ const questionEl = $("#question");
 const askBtn = $("#ask-btn");
 const threadEl = $("#thread");
 
+// Makes text safe to insert as HTML
 const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // Converts basic Markdown (headings, lists, bold, italics) to safe HTML.
@@ -1207,6 +1222,7 @@ document.querySelectorAll(".currency-switch button").forEach((btn) => {
 });
 
 // ---------- Startup ----------
+// Loads the texts, checks who is signed in, and shows the landing page or the dashboard
 async function start() {
   try { await loadTranslations(); }
   catch { console.error("Couldn't load the translation files"); }

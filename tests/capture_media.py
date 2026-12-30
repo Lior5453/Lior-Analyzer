@@ -3,15 +3,14 @@
 Run from the repository folder (needs Playwright, like tests/ui_test.py, and ffmpeg for the video):
     python tests/capture_media.py
 Writes:
-    docs/dashboard-final.png                the dashboard of a signed-in user, with a sample portfolio and an analyst answer
-    docs/dashboard-final-settings-open.png  the same, with the settings menu (gear) open
+    docs/dashboard-final.png  the dashboard of a signed-in user, with a sample portfolio and an analyst answer
     docs/demo.mp4         a ~45-second tour: the landing page scrolled top to bottom, then signing in,
                           the dashboard, an analyst answer streaming in, and the market comparison
 
 Like the UI test, it uses fake Google sign-in, market data and analyst answers (see tests/ui_test.py),
 so the numbers in the pictures are a SAMPLE portfolio, not real data.
 """
-import json, os, shutil, subprocess, sys, tempfile
+import base64, json, os, shutil, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("FAKE_AI_DELAY", "0.06")  # a natural streaming speed for the video
@@ -24,6 +23,7 @@ NAMES = {"SPY": "SPDR S&P 500 ETF", "QQQM": "Invesco NASDAQ 100 ETF", "TEVA": "T
 
 
 def named_chart(symbol, params=None, timeout=10):
+    """The UI test's fake market data, with the real-looking names."""
     data = ui_test.fake_chart(symbol, params, timeout)
     if data and symbol in NAMES:
         data["meta"]["longName"] = NAMES[symbol]
@@ -59,6 +59,7 @@ def sign_in_with_sample(page):
 
 
 def screenshots(browser):
+    """Takes the dashboard screenshot."""
     ctx = browser.new_context(viewport={"width": 1440, "height": 900}, bypass_csp=True)
     page = ctx.new_page()
     # The dashboard, with an answer from the analyst
@@ -74,9 +75,6 @@ def screenshots(browser):
     page.mouse.move(0, 0)
     page.wait_for_timeout(1200)
     page.screenshot(path=os.path.join(DOCS, "dashboard-final.png"))
-    page.click("#settings-btn")
-    page.wait_for_timeout(400)
-    page.screenshot(path=os.path.join(DOCS, "dashboard-final-settings-open.png"))
     # Clean up for the video: a fresh account
     page.request.delete(BASE + "/api/account", headers={"Origin": BASE})
     ctx.close()
@@ -94,9 +92,9 @@ def video(browser):
     stamps = []
 
     def on_frame(f):
+        """Saves one video frame and its time, and tells Chrome to send the next one."""
         path = os.path.join(frames_dir, f"f{len(stamps):05d}.jpg")
         with open(path, "wb") as out:
-            import base64
             out.write(base64.b64decode(f["data"]))
         stamps.append(f["metadata"]["timestamp"])
         try:
@@ -108,8 +106,15 @@ def video(browser):
     page.goto(BASE + "/")
     page.wait_for_selector("body.is-landing")
     page.evaluate(GLIDE_JS)
-    glide = lambda to, ms: page.evaluate("([to, ms]) => glide(to, ms)", [to, ms])
-    top = lambda sel: page.evaluate(f"document.querySelector('{sel}').getBoundingClientRect().top + scrollY")
+
+    def glide(to, ms):
+        """Scrolls smoothly to a height on the page, in ms milliseconds."""
+        page.evaluate("([to, ms]) => glide(to, ms)", [to, ms])
+
+    def top(sel):
+        """An element's distance from the top of the page."""
+        return page.evaluate(f"document.querySelector('{sel}').getBoundingClientRect().top + scrollY")
+
     cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 90, "maxWidth": 1440, "maxHeight": 900, "everyNthFrame": 1})
     page.mouse.move(900, 300)
     page.wait_for_timeout(3200)                    # the hero animates in, the tagline types
@@ -184,4 +189,4 @@ if __name__ == "__main__":
         video(browser)
         browser.close()
     srv.shutdown()
-    print("Wrote docs/dashboard-final.png, docs/dashboard-final-settings-open.png and docs/demo.mp4")
+    print("Wrote docs/dashboard-final.png and docs/demo.mp4")

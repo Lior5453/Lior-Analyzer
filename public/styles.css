@@ -19,8 +19,6 @@
   --cyan: #22d3ee;
   --violet: #a855f7;
   --pink: #f472b6;
-  --accent: #8b5cf6;
-  --accent-text: #ffffff;
   --gradient: linear-gradient(90deg, #06b6d4, #8b5cf6);
   --gradient-text: linear-gradient(90deg, var(--cyan), var(--violet) 55%, var(--pink));
   --up: #34d399;
@@ -501,7 +499,7 @@ input.auto-filled, select.auto-filled { border-color: rgba(52, 211, 153, 0.6); }
 table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 th, td { padding: 10px 8px; text-align: start; border-bottom: 1px solid rgba(255, 255, 255, 0.06); white-space: nowrap; }
 th { color: var(--text-muted); font-weight: 500; font-size: 0.78rem; border-bottom-color: var(--border); }
-td.num, th.num, .num-cell { text-align: end; }
+td.num, th.num { text-align: end; }
 #holdings-table td { font-variant-numeric: tabular-nums; }
 #holdings-table td.num { font-family: var(--font-num); }
 #holdings-table tbody tr { transition: background 0.2s; }

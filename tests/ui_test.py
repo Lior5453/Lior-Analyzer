@@ -94,6 +94,7 @@ server.analyze_stream = fake_analyze
 
 
 def start_server():
+    """Starts the site with all the fakes, in the background, and returns the server."""
     server.init_db()
     srv = server.ThreadingHTTPServer(("127.0.0.1", PORT), server.Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -107,12 +108,14 @@ fails = []
 
 
 def check(name, cond):
+    """Prints PASS / FAIL for one check and remembers the failures."""
     print(("PASS " if cond else "FAIL ") + name, flush=True)
     if not cond:
         fails.append(name)
 
 
 def run_checks():
+    """Clicks through the whole site in a real browser, from the landing page to account deletion."""
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
