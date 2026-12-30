@@ -959,6 +959,11 @@ HEDGE_SECONDS = 4
 # A model that lost that race is skipped for a while, so the next questions don't wait for it again
 SLOW_COOLDOWN = 300
 RETRYABLE_CODES = {429, 500, 503, 504}
+# When no model could answer because Gemini is overloaded (usually for a moment), they are asked again
+# after these pauses (seconds) before the user sees an error, unless RETRY_WITHIN seconds have passed
+BUSY_CODES = {500, 503, 504}
+RETRY_PAUSES = (1, 2)
+RETRY_WITHIN = 15
 # After a model answers 429 (quota reached), questions skip it: until midnight Pacific time when
 # its daily quota ran out (Gemini resets daily quotas then), or for a minute when it was the
 # per-minute quota. So once Flash's 20 a day are used, visitors go straight to Flash-Lite.
@@ -1084,6 +1089,7 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
     (overload / timeout) still falls back to the backup model, and API errors are raised
     before the reply to the browser has started. A model that is only slow doesn't hold the user
     up either: after HEDGE_SECONDS the backup is asked as well, and the first to answer is used.
+    If Gemini is overloaded and no model answered, they are asked again after a short pause (RETRY_PAUSES).
     `info` (a dict) receives the model that answered and the milliseconds until its first piece.
     Yields nothing if the response was blocked or empty.
     """
@@ -1101,6 +1107,8 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
     resting = [m for m in models if _model_blocked_until.get(m, 0) > time.time()]
     if len(resting) < len(models):  # if every model is resting, try them anyway
         models = [m for m in models if m not in resting]
+    retry_models = models + [m for m in resting if m not in models]  # a retry may use the resting ones too
+    pauses = list(RETRY_PAUSES)
     results = queue.Queue()  # (model, seconds, first piece, remaining pieces, error)
     started = {}
 
@@ -1119,18 +1127,20 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
             results.put((model, time.monotonic() - started[model], first, chunks, error))
         threading.Thread(target=run, daemon=True).start()
 
+    begin = time.monotonic()
+    busy = None  # the last "overloaded" error
     waiting = list(models)
+    running = {waiting[0]}  # asked, and no answer or error yet
     ask(waiting.pop(0))
-    running = 1
     while True:
         try:
             model, seconds, first, chunks, error = results.get(timeout=HEDGE_SECONDS if waiting else None)
         except queue.Empty:  # slow: ask the backup too, and use whichever answers first
             print(f"[analyst] no answer in {HEDGE_SECONDS}s, asking {waiting[0]} too")
+            running.add(waiting[0])
             ask(waiting.pop(0))
-            running += 1
             continue
-        running -= 1
+        running.discard(model)
         if error is None:
             break
         print(f"[analyst] {model} failed after {seconds:.1f}s ({getattr(error, 'code', None) or type(error).__name__})")
@@ -1139,21 +1149,26 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
                 block_model(model, error)
             if error.code not in RETRYABLE_CODES:
                 raise error
+            if error.code in BUSY_CODES:
+                busy = error
+        if not waiting and not running:
+            if not busy or not pauses or time.monotonic() - begin > RETRY_WITHIN:
+                raise busy or error
+            time.sleep(pauses.pop(0))
+            print("[analyst] Gemini is overloaded, asking again")
+            waiting = list(retry_models)
         if waiting:
+            running.add(waiting[0])
             ask(waiting.pop(0))
-            running += 1
-        elif not running:
-            raise error
 
     print(f"[analyst] {model} answered after {seconds:.1f}s")
-    if running:
-        for slow in started:
-            if started[slow] < started[model]:  # it was asked first, and is still silent
-                _model_blocked_until[slow] = max(_model_blocked_until.get(slow, 0), time.time() + SLOW_COOLDOWN)
+    for slow in running:
+        if started[slow] < started[model]:  # it was asked first, and is still silent
+            _model_blocked_until[slow] = max(_model_blocked_until.get(slow, 0), time.time() + SLOW_COOLDOWN)
     if first is None:  # blocked or empty
         return
     if info is not None:
-        info.update(model=model, ms=round((time.monotonic() - started[models[0]]) * 1000))
+        info.update(model=model, ms=round((time.monotonic() - begin) * 1000))
     yield first
     for chunk in chunks:
         if chunk.text:

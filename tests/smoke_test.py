@@ -237,6 +237,35 @@ check(
     "analyst: slower than the limit but still first", race({M: 0.5, L: 3})[1] == M and not server._model_blocked_until
 )
 
+
+
+def overloaded(failures, code=503):
+    """Asks with fake models whose first `failures` requests fail. Returns (answer or error code, requests sent)."""
+    calls = []
+
+    def stream(model, contents, config):
+        """A fake model: fails with `code` until enough requests were sent."""
+        calls.append(model)
+        if len(calls) <= failures:
+            raise server.genai_errors.APIError(code, {"error": {"message": "overloaded"}})
+        yield types.SimpleNamespace(text="ok")
+
+    server.gemini_client = lambda: types.SimpleNamespace(models=types.SimpleNamespace(generate_content_stream=stream))
+    try:
+        return "".join(server.analyze_stream("q", [], [])), len(calls)
+    except server.genai_errors.APIError as e:
+        return e.code, len(calls)
+    finally:
+        server._model_blocked_until.clear()
+
+
+server.RETRY_PAUSES = (0.05, 0.05)
+check("analyst: both models overloaded, asked again", overloaded(2) == ("ok", 3))
+server._model_blocked_until[M] = time.time() + 60
+check("analyst: only the backup in use and it is overloaded, asked again", overloaded(1) == ("ok", 2))
+check("analyst: gives up after two retries", overloaded(99) == (503, 6))
+check("analyst: a quota error isn't retried", overloaded(99, code=429) == (429, 2))
+
 # The answer's language follows the question, not the site's language or the symbols in it
 language = server.answer_language
 check("analyst: an English question gets English", "English" in language("Is my portfolio too risky?", "he"))

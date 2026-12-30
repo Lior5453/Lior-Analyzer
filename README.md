@@ -85,7 +85,7 @@ flowchart LR
 
 ## Engineering highlights
 
-- **The AI keeps answering when a model fails.** The server waits for the first piece of an answer before replying, so it can switch models without the user seeing an error. If the first model is silent for 4 seconds, the second is asked in parallel and the first to answer is used.
+- **The AI keeps answering when a model fails.** The server waits for the first piece of an answer before replying, so it can switch models without the user seeing an error. If the first model is silent for 4 seconds, the second is asked in parallel and the first to answer is used. When Gemini is overloaded, the server tries again before showing an error.
 - **Daily limits that parallel requests can't slip past.** Each question is counted and checked in one database transaction, per user, per guest and for the whole site, and a question that got no answer is refunded.
 - **One codebase, two databases.** Numbered schema migrations run once on startup, on both PostgreSQL and SQLite.
 - **Tests that run offline.** Google, Yahoo Finance and Gemini are replaced with fakes, so the tests need no keys or accounts. They try cross-user access, CSRF and forged sign-in links, and click through the site on desktop, tablet and phone.
