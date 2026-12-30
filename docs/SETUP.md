@@ -36,6 +36,7 @@ All settings are read from environment variables: on Render from the service's *
 | `HOST` | No | The address the server listens on: `127.0.0.1` (only this computer) by default, `0.0.0.0` on Render (detected automatically) |
 | `GEMINI_MODEL` | No | The analyst's main model, used first for visitors (default `gemini-3.6-flash`) |
 | `GEMINI_LIGHT_MODEL` | No | The backup model when the main one is out of quota, and the owner's first model (default `gemini-3.5-flash-lite`) |
+| `GEMINI_BACKUP_MODEL` | No | Asked last, when the other two can't answer (default `gemini-3.1-flash-lite`) |
 | `GEMINI_THINKING_LEVEL` | No | `minimal`, `low` (default), `medium` or `high` |
 | `GOOGLE_CLIENT_ID` | For sign-in | Google OAuth client id. Without it (and the secret) the server runs in local mode, with no sign-in |
 | `GOOGLE_CLIENT_SECRET` | For sign-in | Google OAuth client secret |
@@ -45,7 +46,7 @@ All settings are read from environment variables: on Render from the service's *
 | `ANALYST_DAILY_LIMIT` | No | Analyst questions per signed-in user per day (default `100`) |
 | `GUEST_DAILY_LIMIT` | No | Analyst questions per guest per day (default `50`) |
 | `GUESTS_DAILY_TOTAL` | No | Analyst questions for all guests together per day (default: the same as `ANALYST_DAILY_TOTAL`, i.e. no separate cap for guests) |
-| `ANALYST_DAILY_TOTAL` | No | Analyst questions for the whole site per day (default `480`; the owner's questions count too, but the owner is never refused). Keep it a little below the two models' requests per day (RPD) together: Google no longer publishes fixed free-tier numbers, and [AI Studio → Rate limit](https://aistudio.google.com/rate-limit) shows your project's numbers. The quota is per Google Cloud project, not per key |
+| `ANALYST_DAILY_TOTAL` | No | Analyst questions for the whole site per day (default `480`; the owner's questions count too, but the owner is never refused). Keep it a little below the first two models' requests per day (RPD) together: Google no longer publishes fixed free-tier numbers, and [AI Studio → Rate limit](https://aistudio.google.com/rate-limit) shows your project's numbers. The quota is per Google Cloud project, not per key |
 | `OPEN_SIGNUPS` | No | `true` = anyone with a Google account can sign in, and guests can enter without signing in. Default: only the owner and `ALLOWED_EMAILS` |
 
 ## Google sign-in (OAuth client)

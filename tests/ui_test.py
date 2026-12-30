@@ -84,6 +84,10 @@ CANNED = {
 def fake_analyze(question, holdings, context_messages, lang="he", currency="ILS", light_first=False, info=None):
     """Streams a canned answer in pieces, like the real model."""
     text = CANNED["en" if question and question[0].isascii() else lang]
+    if question == "Is this risky?":  # this answer breaks off once, and starts again
+        yield "A broken piece "
+        time.sleep(0.05)
+        yield server.RESTART
     for word in text.split(" "):
         time.sleep(float(os.environ.get("FAKE_AI_DELAY", "0.015")))
         yield word + " "
@@ -343,6 +347,7 @@ def run_checks():
         page.click("#ask-btn")
         page.wait_for_function("document.querySelectorAll('#thread .answer:not(.loading)').length === 2 && !document.getElementById('ask-btn').disabled", timeout=10000)
         check("analyst: a typed English question gets an English answer", "the risk is medium-high" in page.inner_text("#thread"))
+        check("analyst: an answer that starts again replaces the broken one", "A broken piece" not in page.inner_text("#thread"))
         page.reload()
         page.wait_for_selector("#thread .answer")
         check("analyst: the chat is still there after a refresh", page.locator("#thread .answer").count() == 2)
