@@ -331,6 +331,15 @@ check("analyst: a Hebrew question gets Hebrew", language("מה דעתך על SPY
 check("analyst: no question, the site's language", (language("", "en"), language("", "he")) == ("English", "Hebrew"))
 
 # ---------- Guest mode ----------
+# Two guests entering together: starting one's session must not clean up the other, who has no session yet
+first, second = server.create_guest(), server.create_guest()
+server.create_session(second)
+try:
+    server.create_session(first)
+    entered = True
+except server.DB_ERRORS:
+    entered = False
+check("two guests can enter at the same moment", entered)
 s, _, c, _ = req("POST", "/auth/guest")
 g = c.get("session")
 check("guest created", s == 200 and bool(g))
@@ -388,6 +397,8 @@ g4 = c["session"]
 gid = req("GET", "/api/me", cookies={"session": g4})[1]["user"]["id"]
 with server.get_connection() as conn:
     conn.execute("UPDATE sessions SET expires_at = 1 WHERE user_id = ?", (gid,))
+with server.get_connection() as conn:
+    conn.execute("UPDATE users SET last_login_at = last_login_at - 86400 WHERE is_guest = 1")  # they came a day ago
 server._last_cleanup = 0
 req("GET", "/api/portfolio", cookies={"session": a})
 with server.get_connection() as conn:
