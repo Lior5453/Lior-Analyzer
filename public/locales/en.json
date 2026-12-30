@@ -218,7 +218,7 @@
   "lpBtEyebrow": "Backtest",
   "lpBtTitle1": "Would you have beaten",
   "lpBtTitle2": "the S&P 500?",
-  "lpBtDesc": "Scroll, and the chart builds week by week: the sample portfolio vs. the same amount in SPY or QQQM.",
+  "lpBtDesc": "The chart builds week by week: the sample portfolio vs. the same amount in SPY or QQQM.",
   "lpBtSteps": [
     "Pull dividend-adjusted price history from Yahoo Finance",
     "Convert to shekels at each day's historical exchange rate",

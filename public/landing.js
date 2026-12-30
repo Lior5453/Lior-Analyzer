@@ -5,7 +5,7 @@
 //
 // Effects:
 //  - the hero dashboard preview is tilted in 3D and straightens as the page scrolls
-//  - the backtest chart draws itself week by week while its (sticky) section scrolls past
+//  - the backtest chart draws itself week by week, in 2 seconds, when it comes into view
 //  - the analyst's sample answer streams in word by word when the section comes into view
 //  - sections fade in as they appear, a progress bar tracks the scroll, cards glow under the cursor
 // All motion is skipped for visitors who ask their system for reduced motion.
@@ -127,6 +127,7 @@
 
   // ---------- Landing content ----------
   let btChart = null;
+  let btProgress = 0; // how much of the backtest chart is drawn (0..1)
 
   function renderLanding() {
     $("#lp-stack").innerHTML = t("lpStack").map((s) => `<li>${esc(s)}</li>`).join("");
@@ -170,6 +171,7 @@
     $("#lp-steps").innerHTML = t("lpBtSteps").map((s, i) => `<li class="step" data-step="${i}"><b>${i + 1}</b><span>${esc(s)}</span></li>`).join("");
     $("#lp-readout").innerHTML = SERIES.map((s, i) => `<div><div class="ro-l"><i style="background:${s.color}"></i>${s.key === "portfolio" ? esc(t("yourPortfolio")) : s.key}</div><div class="ro-v num" id="lp-ro${i}" style="color:${s.color}">+0.0%</div></div>`).join("") + `<div class="ro-date num" id="lp-ro-date"></div>`;
     btChart = lineChart($("#lp-bt"), { W: 760, H: 360, id: "bt" });
+    drawBacktest(btProgress); // after a language switch the chart keeps what was already drawn
 
     $("#lp-features").innerHTML = t("lpAiFeatures").map(([title, text]) => `<div><b>${esc(title)}</b>${esc(text)}</div>`).join("");
     $("#lp-q").textContent = t("lpAiQuestion");
@@ -180,8 +182,39 @@
 
     drawArchitecture();
     observeReveals();
+    if (reduceMotion || !backtestWatcher) drawBacktest(1);
+    else if (!btProgress) backtestWatcher.observe($("#lp-bt"));
     onScroll();
   }
+
+  // ---------- Backtest chart: draws itself once, when it comes into view ----------
+  const MONTHS = 12, BACKTEST_MS = 2000;
+
+  // Shows the first `q` (0..1) of the year: the lines, the numbers above them, the date and the steps so far
+  function drawBacktest(q) {
+    btProgress = q;
+    btChart.clip.setAttribute("width", btChart.W * q);
+    const i = Math.round(q * 51);
+    SERIES.forEach((s, k) => { $("#lp-ro" + k).textContent = signed(s.values[i]); });
+    const date = new Date(); date.setMonth(date.getMonth() - MONTHS + Math.round(q * MONTHS));
+    $("#lp-ro-date").textContent = date.toLocaleDateString(locale(), { month: "short", year: "numeric" });
+    $("#lp-bt").classList.toggle("done", q >= 1);
+    $$(".step").forEach((s) => s.classList.toggle("on", q > 0 && +s.dataset.step <= Math.floor(q * 3)));
+  }
+  function playBacktest() {
+    const t0 = performance.now();
+    const step = (now) => {
+      const k = Math.max(0, Math.min(1, (now - t0) / BACKTEST_MS));
+      drawBacktest(k * k * (3 - 2 * k)); // starts and ends gently
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  const backtestWatcher = "IntersectionObserver" in window ? new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting)) return;
+    backtestWatcher.disconnect();
+    playBacktest();
+  }, { threshold: 0.5 }) : null;
 
   // ---------- Typed tagline ----------
   let typeTimer = null;
@@ -286,7 +319,6 @@
   }
 
   // ---------- Scroll-driven effects ----------
-  const MONTHS = 12;
   function onScroll() {
     const y = scrollY, vh = innerHeight, max = document.documentElement.scrollHeight - vh;
     $("#scroll-progress").style.transform = `scaleX(${max > 0 ? y / max : 0})`;
@@ -299,19 +331,6 @@
     tilt.style.setProperty("--rx", (30 * (1 - p)).toFixed(2) + "deg");
     tilt.style.setProperty("--sc", (0.88 + 0.12 * p).toFixed(3));
     document.body.style.setProperty("--floor", (1 - p * 0.9).toFixed(2));
-
-    // Backtest: how far the sticky section has scrolled (0..1) decides how much of the chart is drawn
-    if (btChart) {
-      const box = $("#lp-backtest").getBoundingClientRect();
-      const q = reduceMotion ? 1 : Math.min(1, Math.max(0, -box.top / (box.height - vh)) * 1.15);
-      btChart.clip.setAttribute("width", btChart.W * q);
-      const i = Math.round(q * 51);
-      SERIES.forEach((s, k) => { $("#lp-ro" + k).textContent = signed(s.values[i]); });
-      const date = new Date(); date.setMonth(date.getMonth() - MONTHS + Math.round(q * MONTHS));
-      $("#lp-ro-date").textContent = date.toLocaleDateString(locale(), { month: "short", year: "numeric" });
-      $("#lp-bt").classList.toggle("done", q >= 0.99);
-      $$(".step").forEach((s) => s.classList.toggle("on", +s.dataset.step === Math.min(2, Math.floor(q * 3))));
-    }
 
     // Highlight the section link for the part of the page in view
     let current = "lp-top";
