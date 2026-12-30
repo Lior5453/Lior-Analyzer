@@ -149,7 +149,7 @@ python tests/ui_test.py                                 # the whole site in a re
 ```bash
 python tests/smoke_test.py "postgresql://..."   # the same checks on an empty TEST PostgreSQL database
 python tests/ui_test.py --serve                 # only start the test server, at http://localhost:8766
-python tests/capture_media.py                   # record the dashboard screenshots and the demo video (needs ffmpeg)
+python tests/capture_media.py                   # record the dashboard screenshot and the demo video (needs ffmpeg)
 ```
 
 </details>
@@ -178,8 +178,8 @@ Lior-Analyzer/
 ├── tests/
 │   ├── smoke_test.py    # End-to-end security and flow checks (no browser)
 │   ├── ui_test.py       # Clicks through the whole site in a real browser (Playwright)
-│   └── capture_media.py # Makes the README's screenshots and demo video
-├── docs/                # SETUP.md (run, deploy), REFERENCE.md (features, schema, API), screenshots, demo.mp4
+│   └── capture_media.py # Makes the README's screenshot and demo video
+├── docs/                # SETUP.md (run, deploy), REFERENCE.md (features, schema, API), screenshot, demo.mp4
 ├── render.yaml          # Render Blueprint: how the live site is built and run
 ├── requirements.txt     # Python dependencies (Gemini SDK, PostgreSQL driver)
 └── .env.example         # Settings template (copy to .env, which is git-ignored)
