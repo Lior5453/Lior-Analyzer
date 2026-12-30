@@ -1,12 +1,16 @@
-"""Records docs/demo.gif, the short tour at the top of the README, from the real site on the test server.
+"""Records docs/demo.mp4, the video tour of the README, from the real site on the test server.
 
 Run from the repository folder (needs Playwright, like tests/ui_test.py, and ffmpeg):
     python tests/capture_media.py
-The tour (about 20 seconds, in English): the landing page, entering as a guest, loading the sample portfolio,
-the comparison with the market, an answer from the AI analyst, and the switch to Hebrew.
+The tour (about a minute, in English): the whole landing page, entering as a guest, the sample portfolio,
+the allocation, the comparison with the market, an answer from the AI analyst, adding an asset, and the
+switch to dollars and to Hebrew.
 
 Like the UI test, it uses fake market data and a prepared analyst answer (see tests/ui_test.py),
 so the numbers are sample data. The cursor and the captions are added only for the recording.
+
+GitHub plays a video inside a README only when it was uploaded through its website, so after recording,
+upload the file there (at most 10 MB) and put the new link in README.md.
 """
 import base64, os, shutil, subprocess, sys, tempfile, time
 
@@ -15,9 +19,9 @@ import ui_test  # noqa: E402  (sets up the test server with its fakes)
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 BASE = ui_test.BASE
-OUT = os.path.join(ui_test.REPO, "docs", "demo.gif")
+OUT = os.path.join(ui_test.REPO, "docs", "demo.mp4")
 VIEW = {"width": 1280, "height": 800}
-GIF_WIDTH, GIF_FPS = 960, 10
+FPS = 30
 QUESTION = "Is my portfolio too risky?"
 
 
@@ -39,10 +43,18 @@ def sample_answer(question, holdings, context_messages, lang="he", currency="ILS
         yield word + " "
 
 
-ui_test.server.analyze_stream = sample_answer
+def named_chart(symbol, params=None, timeout=10):
+    """The UI test's fake market data, with a real name for the asset that the tour adds."""
+    data = ui_test.fake_chart(symbol, params, timeout)
+    if data and symbol == "VTSAX":
+        data["meta"]["longName"] = "Vanguard Total Stock Market Index"
+    return data
 
-# Added to every page for the recording: a visible cursor, a caption, smooth scrolling, and a background
-# that stands still (its slow movement would repaint every frame and make the GIF several times larger).
+
+ui_test.server.analyze_stream = sample_answer
+ui_test.server.fetch_chart = named_chart
+
+# Added to every page for the recording: a visible cursor, a caption and smooth scrolling.
 # Entering as a guest reloads the page, so the cursor's place and the caption are remembered.
 OVERLAY_JS = """document.addEventListener('DOMContentLoaded', () => {
   const cursor = document.createElement('div');
@@ -60,9 +72,6 @@ OVERLAY_JS = """document.addEventListener('DOMContentLoaded', () => {
   caption.style.cssText = 'position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:99998;pointer-events:none;'
     + 'padding:12px 26px;border-radius:999px;background:#0b0b18;border:1px solid #8b5cf6;color:#fff;'
     + 'font:600 22px Heebo,sans-serif;white-space:nowrap';
-  const still = document.createElement('style');
-  still.textContent = '.blob, .floor, .orb, .live-dot i, .pill i, .kpi::before { animation: none !important; }';
-  document.head.append(still);
   document.body.append(cursor, caption);
   window.setCaption = (text) => { caption.textContent = sessionStorage.caption = text; };
   setCaption(sessionStorage.caption ?? '');
@@ -91,40 +100,85 @@ def tour(page):
         page.mouse.down()
         page.mouse.up()
 
+    def glide(selector, ms=1100, offset=90):
+        """Scrolls smoothly until the element is `offset` pixels below the top of the window."""
+        page.evaluate("([sel, ms, offset]) => glide(document.querySelector(sel).getBoundingClientRect().top + scrollY - offset, ms)",
+                      [selector, ms, offset])
+
+    # The landing page, from top to bottom
     caption("Track your investments, with an AI analyst")
-    page.wait_for_timeout(1700)
-    click(".btn-primary[data-guest]")
+    page.wait_for_timeout(2200)
+    glide("#lp-preview", 1800, 110)
+    page.wait_for_timeout(1300)
+    glide("#lp-stats", 1300, 330)
+    page.wait_for_timeout(900)
+    caption("Compare any portfolio with the S&P 500")
+    glide("#lp-backtest", 1100, 120)
+    page.wait_for_timeout(3000)
+    caption("An AI analyst that knows your numbers")
+    glide("#lp-ai", 1200, 130)
+    page.wait_for_timeout(5200)
+    caption("Python, PostgreSQL, Google Gemini and OAuth")
+    glide("#lp-arch", 1200, 130)
+    page.wait_for_timeout(2800)
+    caption("Built by Lior Rubin")
+    glide("#lp-about", 1300, 420)
+    page.wait_for_timeout(2000)
+    # Into the dashboard as a guest, with the sample portfolio
+    caption("Try it as a guest, no sign-up")
+    glide("#lp-login", 700, 110)
+    click("#guest-btn", steps=22)
     page.wait_for_selector("#sample-offer:not([hidden])")
-    caption("No sign-up: one click loads a sample portfolio")
-    page.wait_for_timeout(700)
+    caption("One click loads a sample portfolio")
+    page.wait_for_timeout(1100)
     click("#sample-btn")
     page.wait_for_selector("#holdings-table tbody tr")
     page.wait_for_function("document.getElementById('kpi-return').textContent.includes('%')")
-    caption("Live prices, allocation and 12-month return")
-    page.wait_for_timeout(2300)
-    # Scroll until the chart and the analyst fill the screen
-    top = page.evaluate("document.querySelector('.chart-card').getBoundingClientRect().top + scrollY - 88")
-    page.evaluate("(to) => glide(to, 700)", top)
+    caption("Live prices, value and 12-month return")
+    page.wait_for_timeout(2600)
+    # The chart and the analyst fill the screen
+    caption("Allocation by asset or by type")
+    glide(".chart-card", 800, 88)
+    page.wait_for_timeout(1000)
+    click(".view-toggle [data-group=type]")
+    page.wait_for_timeout(1500)
     caption("Would you have beaten the S&P 500?")
-    click(".view-toggle [data-view=compare]")
+    click(".view-toggle [data-view=compare]", steps=8)
     page.wait_for_selector("#compare-svg .cmp-line")
     box = page.locator("#compare-svg").bounding_box()
-    page.mouse.move(box["x"] + box["width"] * 0.2, box["y"] + box["height"] * 0.45, steps=8)
-    page.mouse.move(box["x"] + box["width"] * 0.75, box["y"] + box["height"] * 0.45, steps=45)
-    page.wait_for_timeout(500)
+    page.mouse.move(box["x"] + box["width"] * 0.2, box["y"] + box["height"] * 0.45, steps=10)
+    page.mouse.move(box["x"] + box["width"] * 0.75, box["y"] + box["height"] * 0.45, steps=70)
+    page.wait_for_timeout(400)
+    click(".range-toggle [data-range='5y']")
+    page.wait_for_timeout(1700)
     caption("Ask the AI analyst (Google Gemini)")
     click(f"#chips .chip:has-text('{QUESTION}')")
     page.wait_for_selector("#thread .answer:not(.loading)")
     page.wait_for_function("!document.getElementById('ask-btn').disabled", timeout=30000)
-    page.wait_for_timeout(1900)
-    caption("Hebrew and English, right-to-left included")
+    page.wait_for_timeout(2600)
+    # The holdings: add an asset, whose price is filled in automatically
+    caption("Add any asset: the price fills in by itself")
+    glide(".holdings-card", 1000, 88)
+    click("#name")
+    page.keyboard.type("VTSAX", delay=110)
+    page.wait_for_function("document.getElementById('price').value !== ''")
+    page.wait_for_timeout(700)
+    click("#quantity", steps=10)
+    page.keyboard.type("10", delay=140)
+    click("#submit-btn", steps=12)
+    page.wait_for_function("document.querySelector('#holdings-table tbody').textContent.includes('VTSAX')")
+    page.wait_for_timeout(1800)
+    # Dollars, then Hebrew
+    caption("Shekels or dollars, English or Hebrew")
+    page.evaluate("glide(0, 1000)")
     click("#settings-btn")
-    page.wait_for_timeout(250)
-    click(".lang-switch [data-lang=he]", steps=8)
     page.wait_for_timeout(400)
+    click(".currency-switch [data-currency=USD]", steps=10)
+    page.wait_for_timeout(1300)
+    click(".lang-switch [data-lang=he]", steps=10)
+    page.wait_for_timeout(900)
     page.keyboard.press("Escape")
-    page.evaluate("glide(0, 600)")
-    page.wait_for_timeout(1500)
+    page.wait_for_timeout(2200)
 
 
 def record(browser, frames_dir):
@@ -156,23 +210,22 @@ def record(browser, frames_dir):
     return stamps
 
 
-def write_gif(frames_dir, stamps):
-    """Joins the frames, each shown for as long as it was on screen, into a looping GIF."""
+def write_video(frames_dir, stamps):
+    """Joins the frames into a video, each shown for as long as it was on screen."""
     frames = os.path.join(frames_dir, "list.txt")
     with open(frames, "w") as lst:
         for i, t in enumerate(stamps):
             d = stamps[i + 1] - t if i + 1 < len(stamps) else 1.0
             lst.write(f"file 'f{i:05d}.jpg'\nduration {d:.4f}\n")
         lst.write(f"file 'f{len(stamps) - 1:05d}.jpg'\n")
-    filters = (f"fps={GIF_FPS},scale={GIF_WIDTH}:-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=full[p];"
-               "[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle")
     subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", frames,
-                    "-filter_complex", filters, "-loop", "0", OUT], check=True)
+                    "-vf", f"fps={FPS},format=yuv420p", "-c:v", "libx264", "-crf", "21", "-preset", "medium",
+                    "-movflags", "+faststart", OUT], check=True)
 
 
 if __name__ == "__main__":
     if not shutil.which("ffmpeg"):
-        sys.exit("ffmpeg is needed to make the GIF")
+        sys.exit("ffmpeg is needed to make the video")
     srv = ui_test.start_server()
     frames_dir = tempfile.mkdtemp()
     with sync_playwright() as pw:
@@ -180,6 +233,6 @@ if __name__ == "__main__":
         stamps = record(browser, frames_dir)
         browser.close()
     srv.shutdown()
-    write_gif(frames_dir, stamps)
+    write_video(frames_dir, stamps)
     shutil.rmtree(frames_dir)
-    print(f"Wrote docs/demo.gif ({os.path.getsize(OUT) / 1e6:.1f} MB, {stamps[-1] - stamps[0]:.0f} seconds)")
+    print(f"Wrote docs/demo.mp4 ({os.path.getsize(OUT) / 1e6:.1f} MB, {stamps[-1] - stamps[0]:.0f} seconds)")
