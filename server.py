@@ -576,13 +576,16 @@ def create_session(user_id, lifetime=SESSION_DAYS * 86400):
 
 
 def delete_expired(conn, keep_user_id=None):
-    """Deletes expired sessions, and guests who have no live session left (with all their data)."""
+    """Deletes expired sessions, and guests who have no live session left (with all their data).
+
+    A guest created in the last minute is kept: their session may be about to be added.
+    """
     now = int(time.time())
     conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
     conn.execute(
-        "DELETE FROM users WHERE is_guest = 1 AND id <> ? AND NOT EXISTS "
+        "DELETE FROM users WHERE is_guest = 1 AND id <> ? AND last_login_at < ? AND NOT EXISTS "
         "(SELECT 1 FROM sessions s WHERE s.user_id = users.id AND s.expires_at >= ?)",
-        (keep_user_id or 0, now),
+        (keep_user_id or 0, now - 60, now),
     )
 
 
