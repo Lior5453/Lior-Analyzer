@@ -237,6 +237,12 @@ check(
     "analyst: slower than the limit but still first", race({M: 0.5, L: 3})[1] == M and not server._model_blocked_until
 )
 
+# The answer's language follows the question, not the site's language or the symbols in it
+language = server.answer_language
+check("analyst: an English question gets English", "English" in language("Is my portfolio too risky?", "he"))
+check("analyst: a Hebrew question gets Hebrew", language("מה דעתך על SPY, QQQM ו-TEVA.TA?", "en") == "Hebrew")
+check("analyst: no question, the site's language", (language("", "en"), language("", "he")) == ("English", "Hebrew"))
+
 # ---------- Guest mode ----------
 s, _, c, _ = req("POST", "/auth/guest")
 g = c.get("session")

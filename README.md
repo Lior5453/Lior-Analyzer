@@ -45,7 +45,7 @@ Guest data is deleted when you click "Exit and delete", or automatically within 
 
 - 📈 **Live prices** for any Yahoo Finance symbol (US and Tel Aviv stocks, ETFs, funds, crypto), in ₪ or $. Prices update when the dashboard opens and then every minute; a price typed by hand is kept.
 - 📊 **Comparison with the market:** would today's portfolio have beaten 100% SPY or 100% QQQM over 1 month to 5 years? Based on dividend-adjusted prices and historical exchange rates.
-- 🤖 **AI analyst:** answers questions using the portfolio's real numbers, word by word as they are generated, and remembers the last 10 exchanges.
+- 🤖 **AI analyst:** answers questions using the portfolio's real numbers, word by word as they are generated and in the language of the question, and remembers the last 10 exchanges.
 - 📋 **Dashboard:** total value, 12-month return, largest holding, allocation by asset or by type, and an editable holdings table.
 - 🔐 **Accounts:** Google sign-in with a private portfolio, a guest mode, and full account deletion.
 
