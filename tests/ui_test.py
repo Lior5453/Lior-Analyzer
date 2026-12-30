@@ -174,8 +174,10 @@ def run_checks():
         page.wait_for_timeout(800)
         check("landing: sign-in card visible at the bottom", page.is_visible(".login-card") and page.is_visible("#guest-btn"))
         check("landing: about section with the developer's name", "ליאור רובין" in page.inner_text("#lp-about"))
-        check("landing: about section links to LinkedIn and GitHub",
-              page.eval_on_selector_all("#lp-about a", "els => els.map(a => a.href)") == ["https://www.linkedin.com/in/lior--rubin", "https://github.com/Lior5453"])
+        check("landing: about section links to LinkedIn only",
+              page.eval_on_selector_all("#lp-about a", "els => els.map(a => a.href)") == ["https://www.linkedin.com/in/lior--rubin"])
+        check("landing: one GitHub button, to the project's code",
+              page.eval_on_selector_all("a[href*='github.com']", "els => els.map(a => a.href)") == ["https://github.com/Lior5453/Lior-Analyzer"])
         # Language switch
         page.click(".lang-switch [data-lang=en]")
         check("language: about section translated", "Lior Rubin" in page.inner_text("#lp-about"))
