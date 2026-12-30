@@ -42,7 +42,7 @@ Details behind the [README](../README.md): the features in depth, the database s
 - Both choices are remembered in the browser.
 
 ### ✨ Landing page and design
-- Visitors who aren't signed in see a landing page (`public/landing.js`) built from **sample data only** (no API calls): a dashboard preview that straightens as you scroll, a backtest chart that draws itself as you scroll through it (sticky section), an AI analyst demo that types its answer, and an architecture diagram with data flowing through it. The sign-in card is at the bottom, and the top bar has Google sign-in and guest buttons all the way down.
+- Visitors who aren't signed in see a landing page (`public/landing.js`) built from **sample data only** (no API calls): a dashboard preview that straightens as you scroll, a backtest chart that draws itself in 2 seconds when it comes into view, an AI analyst demo that types its answer, and an architecture diagram with data flowing through it. The sign-in card is at the bottom, and the top bar has Google sign-in and guest buttons all the way down.
 - The look is a dark "neon glass" design: glass cards with a light that follows the cursor, gradient text, and self-hosted fonts (Heebo, Space Grotesk, JetBrains Mono in `public/fonts/`, because the Content-Security-Policy allows no outside fonts). The site has one, dark, theme.
 - Every animation is off when the system asks to **reduce motion**. In local development mode (no Google sign-in configured) the landing page is skipped and the dashboard opens directly.
 
