@@ -43,8 +43,8 @@ const pct = (v) => (v * 100).toFixed(1) + "%";
 
 // ---------- Server API (holdings) ----------
 // The server uses symbol / asset_type / unit_price; the UI uses name / type / price.
-const fromApi = (h) => ({ id: String(h.id), name: h.symbol, type: h.asset_type, quantity: h.quantity, price: h.unit_price });
-const toApi = (h) => ({ symbol: h.name, asset_type: h.type, quantity: h.quantity, unit_price: h.price });
+const fromApi = (h) => ({ id: String(h.id), name: h.symbol, type: h.asset_type, quantity: h.quantity, price: h.unit_price, auto: h.auto_price });
+const toApi = (h) => ({ symbol: h.name, asset_type: h.type, quantity: h.quantity, unit_price: h.price, auto_price: h.auto });
 
 // Calls a JSON API endpoint. Throws an Error with .status and .data when the response is not OK.
 async function api(method, url, body) {
@@ -222,9 +222,82 @@ async function loadPortfolio() {
     state.holdings = (await api("GET", "/api/portfolio")).holdings.map(fromApi);
   } catch {
     setQuoteStatus(t("loadFailed"), "error");
+    return render();
   }
+  state.loaded = true;
   render();
+  refreshPrices();
 }
+
+// ---------- Live prices ----------
+// The server updates the saved prices from Yahoo Finance when the dashboard opens and then once a
+// minute, while the page is on screen and in use (so a forgotten tab doesn't keep the database awake).
+const REFRESH_MS = 60_000;
+const IDLE_MS = 15 * 60_000;
+const live = { busy: false, last: 0, updatedAt: null, stale: [], activeAt: Date.now() };
+
+async function refreshPrices() {
+  if (live.busy || !state.holdings.length) return;
+  live.busy = true;
+  live.last = Date.now();
+  try {
+    const data = await api("POST", "/api/prices/refresh");
+    const fresh = new Map(data.holdings.map((h) => [String(h.id), fromApi(h)]));
+    // Only prices are taken from the answer: the user may have edited or deleted a holding meanwhile
+    state.holdings = state.holdings.map((h) => {
+      const f = fresh.get(h.id);
+      return f && f.name === h.name && h.auto !== 0 ? { ...h, price: f.price, auto: f.auto } : h;
+    });
+    live.updatedAt = data.updated_at;
+    live.stale = data.stale;
+    render();
+  } catch {
+    live.stale = [...new Set(state.holdings.filter((h) => h.auto === 1).map((h) => h.name))];
+    renderPriceStatus();
+  } finally {
+    live.busy = false;
+  }
+}
+
+// The line next to the holdings title: when the prices were updated, and which ones could not be
+function renderPriceStatus() {
+  const el = $("#prices-status");
+  el.hidden = !state.holdings.length || (!live.updatedAt && !live.stale.length);
+  if (el.hidden) return;
+  const parts = [];
+  if (live.updatedAt) parts.push(t("pricesUpdated", new Date(live.updatedAt * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })));
+  if (live.stale.length) parts.push(t("pricesStale", live.stale.join(", ")));
+  el.textContent = parts.join(" · ");
+  el.classList.toggle("warn", live.stale.length > 0);
+}
+
+function refreshIfDue() {
+  const inUse = !document.hidden && Date.now() - live.activeAt < IDLE_MS;
+  if (inUse && !$("#app").hidden && Date.now() - live.last >= REFRESH_MS) refreshPrices();
+}
+setInterval(refreshIfDue, 5000);
+document.addEventListener("visibilitychange", () => { live.activeAt = Date.now(); refreshIfDue(); });
+["pointermove", "pointerdown", "keydown", "scroll"].forEach((type) =>
+  document.addEventListener(type, () => { live.activeAt = Date.now(); }, { passive: true }));
+
+// ---------- Sample portfolio ----------
+// A guest with an empty portfolio is offered a ready-made one, to see the whole dashboard at work
+const sampleBtn = $("#sample-btn");
+sampleBtn.addEventListener("click", async () => {
+  sampleBtn.disabled = true;
+  $("#sample-error").hidden = true;
+  try {
+    state.holdings = (await api("POST", "/api/portfolio/sample")).holdings.map(fromApi);
+    live.updatedAt = Math.floor(Date.now() / 1000);
+    live.last = Date.now();
+    render();
+  } catch (err) {
+    if (err.status === 409) return loadPortfolio(); // already filled, e.g. in another tab
+    $("#sample-error").hidden = false;
+  } finally {
+    sampleBtn.disabled = false;
+  }
+});
 
 const valueOf = (h) => h.quantity * h.price;
 const total = () => state.holdings.reduce((s, h) => s + valueOf(h), 0);
@@ -242,6 +315,7 @@ form.addEventListener("submit", async (e) => {
     // Cash is stored as quantity = amount in ILS, unit price = ₪1.
     quantity: cash ? fromDisplay(parseFloat(data.get("amount"))) : parseFloat(data.get("quantity")),
     price: cash ? 1 : fromDisplay(parseFloat(data.get("price"))),
+    auto: !cash && priceIsLive ? 1 : 0,
   };
   if (!holding.name || !(holding.quantity >= 0) || !(holding.price >= 0)) return;
 
@@ -268,6 +342,7 @@ $("#cancel-edit").addEventListener("click", resetForm);
 // ---------- Automatic market price ----------
 const quoteStatus = $("#quote-status");
 let quoteTimer = null;
+let priceIsLive = false; // the price in the form is the market's, not one typed by hand
 let quoteSeq = 0; // ignore stale responses if the user kept typing
 
 // Shows a short message under the symbol field (kind: "", "ok" or "error")
@@ -319,6 +394,7 @@ form.type.addEventListener("change", () => {
 async function lookupPrice() {
   const symbol = form.name.value.trim();
   const seq = ++quoteSeq;
+  priceIsLive = false;
   form.price.classList.remove("auto-filled");
   if (!symbol || isCash()) { setQuoteStatus(""); return; }
 
@@ -329,6 +405,7 @@ async function lookupPrice() {
 
     form.price.value = +toDisplay(q.priceILS).toFixed(2);
     form.price.classList.add("auto-filled");
+    priceIsLive = true;
     // Pre-select the asset type from Yahoo's classification (the user can still change it)
     const detectedType = TYPE_BY_INSTRUMENT[q.instrumentType];
     if (detectedType) {
@@ -345,13 +422,17 @@ async function lookupPrice() {
 }
 
 form.name.addEventListener("input", () => {
+  priceIsLive = false;
   clearTimeout(quoteTimer);
   quoteTimer = setTimeout(lookupPrice, 700);
 });
 form.name.addEventListener("blur", () => {
   if (quoteTimer) { clearTimeout(quoteTimer); quoteTimer = null; lookupPrice(); }
 });
-form.price.addEventListener("input", () => form.price.classList.remove("auto-filled"));
+form.price.addEventListener("input", () => {
+  priceIsLive = false;
+  form.price.classList.remove("auto-filled");
+});
 
 const updateSubmitLabel = () => { $("#submit-btn").textContent = t(state.editingId ? "saveChanges" : "addToPortfolio"); };
 
@@ -361,6 +442,7 @@ function resetForm() {
   clearTimeout(quoteTimer);
   quoteTimer = null;
   quoteSeq++;
+  priceIsLive = false;
   setQuoteStatus("");
   form.price.classList.remove("auto-filled");
   form.type.classList.remove("auto-filled");
@@ -375,6 +457,7 @@ function startEdit(id) {
   const h = state.holdings.find((x) => x.id === id);
   if (!h) return;
   state.editingId = id;
+  priceIsLive = h.auto === 1;
   form.name.value = h.name;
   form.type.value = h.type;
   form.type.classList.remove("auto-filled");
@@ -411,11 +494,14 @@ const kpiState = { seq: 0, animated: false };
 function countUp(el, target, format) {
   const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   if (reduce) { el.textContent = format(target); return; }
+  const run = (kpiState.run = {}); // a newer value stops an older count
   const start = performance.now(), ms = 1100;
   const step = (now) => {
+    if (kpiState.run !== run) return;
     const k = Math.min(1, (now - start) / ms);
     el.textContent = format(target * (1 - Math.pow(1 - k, 3)));
     if (k < 1) requestAnimationFrame(step);
+    else kpiState.run = null;
   };
   requestAnimationFrame(step);
 }
@@ -432,7 +518,9 @@ function renderKpis() {
   const n = state.holdings.length;
   const valueEl = $("#kpi-value");
   if (n && !kpiState.animated) { kpiState.animated = true; countUp(valueEl, sum, (v) => money.format(v)); }
-  else valueEl.textContent = n ? money.format(sum) : "—";
+  else if (kpiState.run && kpiState.target === sum) { /* the same value is still counting up */ }
+  else { kpiState.run = null; valueEl.textContent = n ? money.format(sum) : "—"; }
+  kpiState.target = sum;
   const types = new Set(state.holdings.map((h) => h.type)).size;
   $("#kpi-value-sub").textContent = n ? t("kpiHoldings", n, types) : "";
 
@@ -516,6 +604,8 @@ function render() {
   renderTable();
   renderChart();
   renderKpis();
+  renderPriceStatus();
+  $("#sample-offer").hidden = !(isGuest && state.loaded && !state.holdings.length);
   if (!$("#compare").hidden) loadComparison(); // holdings changed while the comparison is open
 }
 
@@ -531,7 +621,7 @@ function renderTable() {
       <td><span class="swatch" style="background:${colorForHolding(h, list)}"></span><span class="n"></span></td>
       <td class="t"></td>
       <td class="num">${h.type === CASH_TYPE ? "—" : number.format(h.quantity)}</td>
-      <td class="num">${h.type === CASH_TYPE ? "—" : money2.format(h.price)}</td>
+      <td class="num">${h.type === CASH_TYPE ? "—" : money2.format(h.price)}${h.auto === 0 && h.type !== CASH_TYPE ? `<span class="manual-tag">${t("manualPrice")}</span>` : ""}</td>
       <td class="num">${money.format(v)}</td>
       <td class="num">${sum ? pct(v / sum) : "—"}</td>
       <td><div class="row-actions">
@@ -676,8 +766,9 @@ const shortDate = (t, withYear) =>
 
 const fullDate = (t) => new Date(t * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
 
-// Cached data is reused only while the holdings stay the same
-const holdingsKey = () => JSON.stringify(state.holdings.map((h) => [h.name, h.quantity, h.price]));
+// Cached data is reused only while the holdings stay the same (a live price update doesn't change
+// the history, so it doesn't reload the comparison every minute)
+const holdingsKey = () => JSON.stringify(state.holdings.map((h) => [h.name, h.quantity, h.auto === 1 ? null : h.price]));
 
 // Returns the comparison data for a range, from the cache when the holdings and currency are unchanged.
 // Requests already on their way are shared, so the KPI card and the Compare view never ask twice.

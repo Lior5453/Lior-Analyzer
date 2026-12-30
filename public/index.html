@@ -7,10 +7,10 @@
   <meta name="description" content="Lior Analyzer: track an investment portfolio, backtest it against the S&amp;P 500 and ask a Google Gemini AI analyst about it.">
   <title>Lior Analyzer</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="fonts/fonts.css?v=16">
-  <link rel="stylesheet" href="styles.css?v=16">
+  <link rel="stylesheet" href="fonts/fonts.css?v=17">
+  <link rel="stylesheet" href="styles.css?v=17">
   <!-- Sets the page direction before first paint, so an English page doesn't flash right-to-left -->
-  <script src="preload.js?v=16"></script>
+  <script src="preload.js?v=17"></script>
 </head>
 <!-- body class: "is-landing" while the sign-in page is shown, "is-app" once the dashboard is shown (set by app.js) -->
 <body>
@@ -244,6 +244,15 @@
     <div class="app-head">
       <h1 data-i18n="pageTitle"></h1>
       <p class="subtitle" data-i18n="subtitle"></p>
+      <!-- Shown to a guest whose portfolio is empty: fills it with sample holdings in one click -->
+      <section class="card sample-offer" id="sample-offer" hidden>
+        <div>
+          <h2 data-i18n="sampleTitle"></h2>
+          <p data-i18n="sampleText"></p>
+          <p class="sample-error" id="sample-error" role="alert" data-i18n="sampleFailed" hidden></p>
+        </div>
+        <button type="button" class="btn-primary" id="sample-btn" data-i18n="sampleButton"></button>
+      </section>
     </div>
 
     <!-- Summary cards, filled in by app.js (renderKpis) -->
@@ -303,7 +312,10 @@
 
     <!-- The holdings table -->
     <section class="card holdings-card" aria-labelledby="holdings-title">
-      <h2 class="table-title" id="holdings-title" data-i18n="myHoldings"></h2>
+      <div class="table-head">
+        <h2 class="table-title" id="holdings-title" data-i18n="myHoldings"></h2>
+        <span class="prices-status" id="prices-status" hidden></span>
+      </div>
       <div class="table-wrap">
         <table id="holdings-table">
           <thead>
@@ -441,8 +453,8 @@
     </symbol>
   </svg>
 
-  <script src="i18n.js?v=16"></script>
-  <script src="app.js?v=16"></script>
-  <script src="landing.js?v=16"></script>
+  <script src="i18n.js?v=17"></script>
+  <script src="app.js?v=17"></script>
+  <script src="landing.js?v=17"></script>
 </body>
 </html>

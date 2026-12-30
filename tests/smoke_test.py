@@ -78,6 +78,56 @@ check("forged callback state rejected", "auth_error=failed" in (req("GET", "/aut
 check("long quote symbol 400", req("GET", "/api/quote?symbol=" + "A" * 40, cookies={"session": a})[0] == 400)
 check("dir traversal blocked", req("GET", "/../server.py", origin=False)[0] in (400, 404))
 check("no .env served", req("GET", "/.env", origin=False)[0] == 404)
+# ---------- Live prices (Yahoo is faked; DOWN has no price right now) ----------
+prices = {"LIVE": 110.0, "HAND": 999.0, "OLD": 105.0, "NAMESAKE": 5000.0}
+def fake_quote(symbol):
+    if symbol == "DOWN": raise OSError("no network")
+    return {"priceILS": prices[symbol]} if symbol in prices else None
+real_quote, server.quote = server.quote, fake_quote
+server.google_identity = lambda code, nonce: ("sub-p", "p@x.com", "P")
+p = {"session": login("p")}
+for symbol, auto in [("LIVE", 1), ("HAND", 0), ("OLD", None), ("NAMESAKE", None), ("DOWN", 1), ("UNKNOWN", None)]:
+    req("POST", "/api/holdings", {"symbol": symbol, "asset_type": "stocks", "quantity": 1, "unit_price": 100, "auto_price": auto}, p)
+req("POST", "/api/holdings", {"symbol": "LIVE", "asset_type": "cash", "quantity": 5, "unit_price": 1}, p)
+s, r1, _, _ = req("POST", "/api/prices/refresh", cookies=p)
+saved = [(h["symbol"], h["unit_price"]) for h in req("GET", "/api/portfolio", cookies=p)[1]["holdings"]]
+check("prices refreshed and saved; manual, unknown, namesake and cash kept", s == 200 and saved == [
+    ("LIVE", 110.0), ("HAND", 100.0), ("OLD", 105.0), ("NAMESAKE", 100.0), ("DOWN", 100.0), ("UNKNOWN", 100.0), ("LIVE", 1.0)])
+check("a price that could not be fetched is reported", r1["stale"] == ["DOWN"])
+prices["OLD"] = 400.0  # a real move of a known holding is followed, however large
+check("later refresh follows the market", [h["unit_price"] for h in req("POST", "/api/prices/refresh", cookies=p)[1]["holdings"] if h["symbol"] == "OLD"] == [400.0])
+check("refresh needs same origin", req("POST", "/api/prices/refresh", cookies=p, origin=False)[0] == 403)
+check("refresh needs sign-in", req("POST", "/api/prices/refresh")[0] == 401)
+# Sample portfolio: guests only, and only into an empty portfolio
+prices.update({symbol: 10.0 for symbol, _, _ in server.SAMPLE_HOLDINGS})
+sg = {"session": req("POST", "/auth/guest")[2]["session"]}
+s, sample, _, _ = req("POST", "/api/portfolio/sample", cookies=sg)
+check("sample portfolio for a guest", s == 201 and len(sample["holdings"]) == 7)
+check("sample portfolio only when empty", req("POST", "/api/portfolio/sample", cookies=sg)[0] == 409)
+check("sample portfolio not for accounts", req("POST", "/api/portfolio/sample", cookies=p)[0] == 403)
+server.quote = real_quote
+# ---------- The analyst's two models (Gemini is faked) ----------
+import time, types
+def race(slow, fail=None):
+    """Asks with fake models that take slow[model] seconds. Returns (answer, model that answered, seconds)."""
+    def stream(model, contents, config):
+        time.sleep(slow[model])
+        if model == fail: raise server.genai_errors.ServerError(503, {"error": {"message": "overloaded"}})
+        yield types.SimpleNamespace(text=model)
+    server.gemini_client = lambda: types.SimpleNamespace(models=types.SimpleNamespace(generate_content_stream=stream))
+    info, start = {}, time.monotonic()
+    answer = "".join(server.analyze_stream("q", [], [], info=info))
+    return answer, info["model"], time.monotonic() - start
+server.HEDGE_SECONDS = 0.3
+M, L = server.MODEL, server.LIGHT_MODEL
+check("analyst: a fast main model answers", race({M: 0, L: 0})[1] == M)
+answer, model, took = race({M: 3, L: 0.1})
+check("analyst: a slow main model doesn't hold the answer up", (answer, model) == (L, L) and took < 1)
+check("analyst: the slow model is skipped next time", race({M: 3, L: 0})[2] < 0.3)
+server._model_blocked_until.clear()
+check("analyst: a failing model falls back at once", race({M: 0, L: 0}, fail=M)[1] == L)
+server._model_blocked_until.clear()
+check("analyst: slower than the limit but still first", race({M: 0.5, L: 3})[1] == M and not server._model_blocked_until)
 # ---------- Guest mode ----------
 s, _, c, _ = req("POST", "/auth/guest")
 g = c.get("session"); check("guest created", s == 200 and bool(g))
