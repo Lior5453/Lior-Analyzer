@@ -27,7 +27,7 @@
 | **My role** | Personal project, from idea to production, built with AI coding agents ([how I worked](#how-i-built-it)) |
 | **Back end** | Python (standard library HTTP server, no web framework), REST API, PostgreSQL |
 | **Front end** | JavaScript, HTML and CSS with no framework; SVG charts; Hebrew (RTL) and English (LTR); phone, tablet and desktop |
-| **AI** | Google Gemini: streamed answers, conversation memory, automatic fallback between two models |
+| **AI** | Google Gemini: streamed answers, conversation memory, automatic fallback between three models |
 | **Security** | Google sign-in, private data per user, protection against CSRF and XSS, strict Content-Security-Policy |
 | **Testing** | 50+ end-to-end server checks and 100+ checks in a real browser (Playwright) |
 | **Hosting** | Render and Neon, deployed automatically on every merge to `main` |
@@ -68,7 +68,7 @@ flowchart LR
 
     S -- "TLS · connection pool" --> DB[("Neon PostgreSQL<br/>Frankfurt")]
     S -- "OAuth 2.0 / OpenID Connect" --> G["Google Sign-In"]
-    S -- "streamed answers" --> AI["Google Gemini<br/>3.6 Flash → 3.5 Flash-Lite"]
+    S -- "streamed answers" --> AI["Google Gemini<br/>3.6 Flash → 3.5 Flash-Lite → 3.1 Flash-Lite"]
     S -- "prices & history" --> Y["Yahoo Finance"]
     GH["GitHub (main)"] -- "auto-deploy on merge" --> Render
 ```
@@ -80,12 +80,12 @@ flowchart LR
 | **No web or UI framework** | Routing, sessions and security headers are visible in the code instead of hidden in a library, and there is no build step |
 | **PostgreSQL on Neon, SQLite locally** | Managed database in production, zero setup in development, behind one small adapter |
 | **Google sign-in only** | No passwords to store or leak |
-| **Two Gemini models** | The free plan has small daily quotas, so each model backs up the other |
+| **Three Gemini models** | The free plan has small daily quotas and busy hours, so the models back each other up |
 | **Render** ([`render.yaml`](render.yaml)) | Automatic deploys and a health check, on a free plan. An [UptimeRobot](https://uptimerobot.com) monitor visits every 5 minutes to keep the site awake |
 
 ## Engineering highlights
 
-- **The AI keeps answering when a model fails.** The server waits for the first piece of an answer before replying, so it can switch models without the user seeing an error. If the first model is silent for 4 seconds, the second is asked in parallel and the first to answer is used. When Gemini is overloaded, the server tries again before showing an error.
+- **The AI keeps answering when a model fails.** The server waits for the first piece of an answer before replying, so it can switch models without the user seeing an error. If the first model is silent for 4 seconds, the second is asked in parallel and the first to answer is used. When Gemini is overloaded, the server tries again before showing an error, and an answer that breaks off in the middle is started again.
 - **Daily limits that parallel requests can't slip past.** Each question is counted and checked in one database transaction, per user, per guest and for the whole site, and a question that got no answer is refunded.
 - **One codebase, two databases.** Numbered schema migrations run once on startup, on both PostgreSQL and SQLite.
 - **Tests that run offline.** Google, Yahoo Finance and Gemini are replaced with fakes, so the tests need no keys or accounts. They try cross-user access, CSRF and forged sign-in links, and click through the site on desktop, tablet and phone.

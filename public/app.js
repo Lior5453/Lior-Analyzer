@@ -1097,7 +1097,7 @@ async function askAnalyst(question) {
       if (data.quota) updateQuota(data.quota);
       throw new Error(t("analystErrors")[data.error] || t("analystGeneric"));
     }
-    // The answer arrives as NDJSON lines ({"delta"}, then {"done"} or {"error"}) and is shown while it is written
+    // The answer arrives as NDJSON lines ({"delta"}, then {"done"} or {"error"}; {"restart"} drops the text so far) and is shown while it is written
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "", answer = "", done = false;
@@ -1114,11 +1114,13 @@ async function askAnalyst(question) {
         if (msg.error) throw new Error(t("analystErrors")[msg.error] || t("analystGeneric"));
         if (msg.done) done = true;
         if (msg.quota) updateQuota(msg.quota);
+        if (msg.restart) answer = ""; // it broke off in the middle, and is written again
         if (msg.delta) answer += msg.delta;
       }
       const follow = atBottom();
-      block.className = "answer";
-      block.innerHTML = exchangeHtml(question, answer);
+      block.className = answer ? "answer" : "answer loading";
+      if (answer) block.innerHTML = exchangeHtml(question, answer);
+      else block.textContent = t("analyzing");
       if (follow) threadEl.scrollTop = threadEl.scrollHeight;
     }
     if (!done) throw new Error(t("analystGeneric"));

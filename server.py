@@ -111,7 +111,8 @@ def clean_env_values():
     surrounding quotes or spaces, copied from a .env file, and Neon's "psql '...'" snippet
     instead of the bare connection string."""
     for key in ("GEMINI_API_KEY", "DATABASE_URL", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET",
-                "OWNER_EMAIL", "ALLOWED_EMAILS", "OPEN_SIGNUPS", "PUBLIC_URL", "GEMINI_MODEL", "GEMINI_LIGHT_MODEL"):
+                "OWNER_EMAIL", "ALLOWED_EMAILS", "OPEN_SIGNUPS", "PUBLIC_URL", "GEMINI_MODEL", "GEMINI_LIGHT_MODEL",
+                "GEMINI_BACKUP_MODEL"):
         value = os.environ.get(key)
         if value is None:
             continue
@@ -943,14 +944,16 @@ def ils_per_unit(currency):
 # ======================================================================
 # Analyst (Google Gemini)
 # ======================================================================
-# Two models, because their free quotas are very different (per Google Cloud project, Dec 2026):
+# Three models. The first two have very different free quotas (per Google Cloud project, Dec 2026):
 #   MODEL (Flash):            5 requests a minute, 20 a day   - the better answers, used first by visitors
 #   LIGHT_MODEL (Flash-Lite): 15 requests a minute, 500 a day - takes over when Flash's quota runs out
-# Each one is the other's backup: if the first is overloaded, out of quota or times out, the other answers.
+#   BACKUP_MODEL (an older Flash-Lite)                        - asked last, when the other two can't answer
+# Each one is the others' backup: if the first is overloaded, out of quota or times out, the next one answers.
 # The site owner gets Flash-Lite first, so Flash's few daily requests go to visitors.
-# Both can be changed in the .env file / Render's environment settings.
+# All can be changed in the .env file / Render's environment settings.
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
 LIGHT_MODEL = os.environ.get("GEMINI_LIGHT_MODEL", "gemini-3.5-flash-lite")
+BACKUP_MODEL = os.environ.get("GEMINI_BACKUP_MODEL", "gemini-3.1-flash-lite")
 THINKING_LEVEL = os.environ.get("GEMINI_THINKING_LEVEL", "low")
 # Max wait for Gemini to respond (or between two streamed pieces) before falling back to the backup model
 REQUEST_TIMEOUT_MS = 25_000
@@ -964,6 +967,10 @@ RETRYABLE_CODES = {429, 500, 503, 504}
 BUSY_CODES = {500, 503, 504}
 RETRY_PAUSES = (1, 2)
 RETRY_WITHIN = 15
+# An answer that breaks off in the middle is started again, up to this many times and within this many seconds
+MAX_RESTARTS = 3
+RESTART_WITHIN = 40
+RESTART = object()  # yielded by analyze_stream: "drop the pieces so far, the answer starts again"
 # After a model answers 429 (quota reached), questions skip it: until midnight Pacific time when
 # its daily quota ran out (Gemini resets daily quotas then), or for a minute when it was the
 # per-minute quota. So once Flash's 20 a day are used, visitors go straight to Flash-Lite.
@@ -1090,6 +1097,8 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
     before the reply to the browser has started. A model that is only slow doesn't hold the user
     up either: after HEDGE_SECONDS the backup is asked as well, and the first to answer is used.
     If Gemini is overloaded and no model answered, they are asked again after a short pause (RETRY_PAUSES).
+    An answer that breaks off in the middle is started again with the next model: RESTART is yielded,
+    and then the new answer's pieces.
     `info` (a dict) receives the model that answered and the milliseconds until its first piece.
     Yields nothing if the response was blocked or empty.
     """
@@ -1102,8 +1111,37 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
     )
     # Visitors: Flash first while its daily quota lasts, then Flash-Lite.
     # light_first=True (the site owner): Flash-Lite first, so Flash's quota stays for visitors.
-    models = [LIGHT_MODEL, MODEL] if light_first else [MODEL, LIGHT_MODEL]
+    models = [LIGHT_MODEL, MODEL, BACKUP_MODEL] if light_first else [MODEL, LIGHT_MODEL, BACKUP_MODEL]
     models = list(dict.fromkeys(models))  # the same model twice -> once
+    begin = time.monotonic()
+    for restarts_left in range(MAX_RESTARTS, -1, -1):
+        model, first, chunks = first_to_answer(models, contents, config)
+        if first is None:  # blocked or empty
+            return
+        if info is not None and not info:
+            info.update(model=model, ms=round((time.monotonic() - begin) * 1000))
+        try:
+            yield first
+            for chunk in chunks:
+                if chunk.text:
+                    yield chunk.text
+            return
+        except Exception as e:
+            code = getattr(e, "code", None)
+            print(f"[analyst] {model} broke off in the middle ({code or type(e).__name__})")
+            refused = isinstance(e, genai_errors.APIError) and code not in RETRYABLE_CODES
+            if refused or not restarts_left or time.monotonic() - begin > RESTART_WITHIN:
+                raise
+        models = [m for m in models if m != model] + [model]  # the one that broke off goes last
+        yield RESTART
+
+
+def first_to_answer(models, contents, config):
+    """Asks the models in order until one starts answering. Returns (model, first piece, remaining pieces).
+
+    The next model is asked when one fails, or is silent for HEDGE_SECONDS. The first piece is None if
+    the response was blocked or empty. Raises the error if no model answered.
+    """
     resting = [m for m in models if _model_blocked_until.get(m, 0) > time.time()]
     if len(resting) < len(models):  # if every model is resting, try them anyway
         models = [m for m in models if m not in resting]
@@ -1134,8 +1172,13 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
     ask(waiting.pop(0))
     while True:
         try:
-            model, seconds, first, chunks, error = results.get(timeout=HEDGE_SECONDS if waiting else None)
+            model, seconds, first, chunks, error = results.get(timeout=HEDGE_SECONDS if waiting or (busy and pauses) else None)
         except queue.Empty:  # slow: ask the backup too, and use whichever answers first
+            if not waiting:  # the others were only overloaded: ask them again instead of waiting for the silent one
+                pauses.pop(0)
+                waiting = [m for m in retry_models if m not in running]
+                if not waiting:  # all of them are being asked right now
+                    continue
             print(f"[analyst] no answer in {HEDGE_SECONDS}s, asking {waiting[0]} too")
             running.add(waiting[0])
             ask(waiting.pop(0))
@@ -1165,14 +1208,7 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
     for slow in running:
         if started[slow] < started[model]:  # it was asked first, and is still silent
             _model_blocked_until[slow] = max(_model_blocked_until.get(slow, 0), time.time() + SLOW_COOLDOWN)
-    if first is None:  # blocked or empty
-        return
-    if info is not None:
-        info.update(model=model, ms=round((time.monotonic() - begin) * 1000))
-    yield first
-    for chunk in chunks:
-        if chunk.text:
-            yield chunk.text
+    return model, first, chunks
 
 
 # ======================================================================
@@ -1781,6 +1817,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(422, {"error": "refused"})
 
         # The answer is streamed to the browser as NDJSON: one {"delta": "..."} line per piece,
+        # {"restart": true} if the answer broke off and starts again (the pieces so far are dropped),
         # then {"done": true}, or {"error": "..."} if the answer broke off in the middle.
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
@@ -1793,6 +1830,10 @@ class Handler(SimpleHTTPRequestHandler):
         parts = []
         try:
             for piece in itertools.chain([first], stream):
+                if piece is RESTART:
+                    parts.clear()
+                    self.write_line({"restart": True})
+                    continue
                 parts.append(piece)
                 self.write_line({"delta": piece})
         except (BrokenPipeError, ConnectionResetError):

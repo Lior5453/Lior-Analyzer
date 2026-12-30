@@ -207,13 +207,13 @@ check("sample portfolio not for accounts", req("POST", "/api/portfolio/sample", 
 server.quote = real_quote
 
 
-# ---------- The analyst's two models (Gemini is faked) ----------
+# ---------- The analyst's models (Gemini is faked) ----------
 def race(slow, fail=None):
     """Asks with fake models that take slow[model] seconds. Returns (answer, model that answered, seconds)."""
 
     def stream(model, contents, config):
         """A fake model: waits, then answers with its own name (or fails)."""
-        time.sleep(slow[model])
+        time.sleep(slow.get(model, 9))  # the third model is not needed here
         if model == fail:
             raise server.genai_errors.ServerError(503, {"error": {"message": "overloaded"}})
         yield types.SimpleNamespace(text=model)
@@ -260,11 +260,69 @@ def overloaded(failures, code=503):
 
 
 server.RETRY_PAUSES = (0.05, 0.05)
-check("analyst: both models overloaded, asked again", overloaded(2) == ("ok", 3))
+check("analyst: the third model answers when two are overloaded", overloaded(2) == ("ok", 3))
+check("analyst: every model overloaded, asked again", overloaded(3) == ("ok", 4))
 server._model_blocked_until[M] = time.time() + 60
-check("analyst: only the backup in use and it is overloaded, asked again", overloaded(1) == ("ok", 2))
-check("analyst: gives up after two retries", overloaded(99) == (503, 6))
-check("analyst: a quota error isn't retried", overloaded(99, code=429) == (429, 2))
+check("analyst: a retry works while a model is resting", overloaded(2) == ("ok", 3))
+check("analyst: gives up after two retries", overloaded(99) == (503, 9))
+check("analyst: a quota error isn't retried", overloaded(99, code=429) == (429, 3))
+
+
+
+def silent_backup(again=0):
+    """Asks when the light model is overloaded once and the backup never answers. Returns (answer, seconds).
+
+    `again`: how many seconds the light model takes the second time.
+    """
+    calls = []
+
+    def stream(model, contents, config):
+        """A fake model: the backup hangs, the light one fails only the first time, the main one always fails."""
+        calls.append(model)
+        if model == server.BACKUP_MODEL:
+            time.sleep(5)
+        if model == M or calls.count(L) == 1:
+            raise server.genai_errors.APIError(503, {"error": {"message": "overloaded"}})
+        time.sleep(again)
+        yield types.SimpleNamespace(text=model)
+
+    server.gemini_client = lambda: types.SimpleNamespace(models=types.SimpleNamespace(generate_content_stream=stream))
+    start = time.monotonic()
+    answer = "".join(server.analyze_stream("q", [], []))
+    server._model_blocked_until.clear()
+    return answer, time.monotonic() - start
+
+
+answer, took = silent_backup()
+check("analyst: an overloaded model is asked again while the backup is silent", answer == L and took < 2)
+server._model_blocked_until[M] = time.time() + 60  # only two models left, and both are silent for a while
+check("analyst: waits when every model was already asked", silent_backup(again=1.5)[0] == L)
+
+
+def breaking(breaks):
+    """Asks with fake models whose first `breaks` answers break off after one piece. Returns the answer, or None."""
+    calls = []
+
+    def stream(model, contents, config):
+        """A fake model: one piece, then an error or the rest of the answer."""
+        calls.append(model)
+        yield types.SimpleNamespace(text=f"{len(calls)}a ")
+        if len(calls) <= breaks:
+            raise server.genai_errors.APIError(503, {"error": {"message": "overloaded"}})
+        yield types.SimpleNamespace(text=f"{len(calls)}b")
+
+    server.gemini_client = lambda: types.SimpleNamespace(models=types.SimpleNamespace(generate_content_stream=stream))
+    answer = ""
+    try:
+        for piece in server.analyze_stream("q", [], []):
+            answer = "" if piece is server.RESTART else answer + piece
+    except server.genai_errors.APIError:
+        return None
+    return answer if len(set(calls)) == len(calls) else "the same model was asked twice"
+
+
+check("analyst: an answer that breaks off starts again with the next model", breaking(1) == "2a 2b")
+check("analyst: broken off four times, an error", breaking(4) is None)
 
 # The answer's language follows the question, not the site's language or the symbols in it
 language = server.answer_language
