@@ -173,8 +173,12 @@ def run_checks():
         page.evaluate("scrollTo(0, document.body.scrollHeight)")
         page.wait_for_timeout(800)
         check("landing: sign-in card visible at the bottom", page.is_visible(".login-card") and page.is_visible("#guest-btn"))
+        check("landing: about section with the developer's name", "ליאור רובין" in page.inner_text("#lp-about"))
+        check("landing: about section links to LinkedIn and GitHub",
+              page.eval_on_selector_all("#lp-about a", "els => els.map(a => a.href)") == ["https://www.linkedin.com/in/lior--rubin", "https://github.com/Lior5453"])
         # Language switch
         page.click(".lang-switch [data-lang=en]")
+        check("language: about section translated", "Lior Rubin" in page.inner_text("#lp-about"))
         check("language: English switches the page to left-to-right", page.get_attribute("html", "dir") == "ltr")
         check("language: landing text translated", "Your investment portfolio" in page.inner_text(".hero-title"))
         check("language: preview rebuilt in English", "Portfolio value" in page.inner_text("#lp-preview"))

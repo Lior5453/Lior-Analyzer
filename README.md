@@ -48,6 +48,7 @@ Guest data is deleted when you click "Exit and delete", or automatically within 
 - 🤖 **AI analyst:** answers questions using the portfolio's real numbers, word by word as they are generated and in the language of the question, and remembers the last 10 exchanges.
 - 📋 **Dashboard:** total value, 12-month return, largest holding, allocation by asset or by type, and an editable holdings table.
 - 🔐 **Accounts:** Google sign-in with a private portfolio, a guest mode, and full account deletion.
+- 👋 **Landing page:** an animated tour of the product with sample data, ending with a short card about me and links to LinkedIn and GitHub.
 
 ## How I built it
 

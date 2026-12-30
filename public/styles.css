@@ -389,7 +389,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .arch-packet { filter: drop-shadow(0 0 6px currentColor); }
 
 /* Sign-in */
-.login-sec { display: grid; grid-template-columns: 1fr 440px; gap: 70px; align-items: center; margin-top: 150px; padding-bottom: 110px; }
+.login-sec { display: grid; grid-template-columns: 1fr 440px; gap: 70px; align-items: center; margin-top: 150px; padding-bottom: 90px; }
 .perks { list-style: none; padding: 0; margin: 24px 0 0; display: flex; flex-direction: column; gap: 12px; color: var(--text-secondary); font-size: 1rem; }
 .login-card {
   position: relative; padding: 36px 34px 28px; border-radius: 28px; text-align: center;
@@ -408,6 +408,13 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .login-glow { position: absolute; width: 240px; height: 240px; border-radius: 50%; top: -120px; left: 50%; transform: translateX(-50%); background: radial-gradient(circle, rgba(168, 85, 247, 0.45), transparent 70%); pointer-events: none; }
 .login-card h3 { font-size: 1.6rem; font-weight: 800; margin: 0; position: relative; }
 .login-sub { color: var(--text-muted); margin: 8px 0 22px; }
+/* About the developer */
+.about-card { display: flex; align-items: center; justify-content: space-between; gap: 20px 40px; margin-bottom: 60px; }
+.about-text { max-width: 760px; }
+.about-card h2 { font-size: 1.3rem; font-weight: 800; margin: 0 0 6px; }
+.about-card p { margin: 0; font-size: 0.92rem; color: var(--text-muted); }
+.about-card .about-role { margin-bottom: 6px; font-size: 1rem; color: var(--text-secondary); }
+.about-links { display: flex; gap: 10px; flex: none; }
 .login-note { font-size: 0.78rem; color: #7d82a8; line-height: 1.6; margin: 14px 0 0; }
 .login-error { color: var(--danger); font-size: 0.9rem; }
 .or { display: flex; align-items: center; gap: 12px; color: var(--text-muted); font-size: 0.8rem; margin: 18px 0; }
@@ -670,6 +677,7 @@ tfoot td { font-weight: 700; border-bottom: none; }
   .features { grid-template-columns: 1fr; }
   .orb-big { width: 80px; height: 80px; top: -30px; inset-inline-end: -10px; }
   .login-card { padding: 28px 20px 22px; }
+  .about-card { flex-direction: column; align-items: flex-start; }
   .arch-svg { min-width: 700px; }
   .arch { overflow-x: auto; }
   /* Phones: hide quantity and price (shown when editing), and tighten the table */
