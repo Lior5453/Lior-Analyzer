@@ -3,7 +3,7 @@
 // loads them and looks text up. Static page text uses data-i18n attributes in index.html;
 // app.js uses t() for text it builds at runtime.
 const LANG_STORAGE_KEY = "portfolio-lang";
-const LOCALES_VERSION = 16; // bump when a translation file changes, so browsers load the new one
+const LOCALES_VERSION = 17; // bump when a translation file changes, so browsers load the new one
 // Each language's text direction and number/date locale
 const LANGS = {
   he: { dir: "rtl", locale: "he-IL" },
@@ -44,6 +44,7 @@ function t(key, ...args) {
   return value.replace(/\{(\d+)\}/g, (match, i) => (i < args.length ? args[i] : match));
 }
 
+// The number and date locale of the current language
 const locale = () => LANGS[currentLang].locale;
 
 // Display label of an asset type code (e.g. "etf" -> "ETF")

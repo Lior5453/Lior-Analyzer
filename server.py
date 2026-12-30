@@ -87,7 +87,10 @@ DEFAULT_QUESTION = "Give me a general analysis of my portfolio and what you woul
 
 
 def load_env_file():
-    """Loads variables from the .env file next to the server (if present), without overriding existing environment variables."""
+    """Loads variables from the .env file next to the server (if present).
+
+    Variables that are already set in the environment are not overridden.
+    """
     path = os.path.join(HERE, ".env")
     if not os.path.exists(path):
         return
@@ -404,7 +407,9 @@ def hide_passwords(text):
 class _HidePasswords(logging.Filter):
     """Cleans the connection pool's log lines (e.g. "error connecting in 'pool-1': ..."),
     which can quote the whole connection string."""
+
     def filter(self, record):
+        """Rewrites the log record without passwords; every record is kept."""
         record.msg = hide_passwords(record.getMessage())
         record.args = ()
         return True
@@ -416,6 +421,7 @@ logging.getLogger("psycopg.pool").addFilter(_HidePasswords())
 def print(*args, **kwargs):  # noqa: A001 - every log line of this file goes through here
     """The server's log lines (shown in Render's Logs): database passwords hidden, written at once."""
     builtins.print(*(hide_passwords(a) if isinstance(a, str) else a for a in args), flush=True, **kwargs)
+
 
 if USE_POSTGRES:
     import psycopg
@@ -461,6 +467,7 @@ class Connection:
 
     @staticmethod
     def _sql(sql):
+        """The query with the placeholders of the database in use."""
         return sql.replace("?", "%s") if USE_POSTGRES else sql
 
     def execute(self, sql, params=()):
@@ -738,7 +745,8 @@ def validate_holding(data):
     # Does the price follow the market? Left out by the caller -> decided on the first refresh
     auto_price = data.get("auto_price")
     auto_price = None if auto_price is None else int(bool(auto_price))
-    return {"symbol": symbol, "asset_type": asset_type, "quantity": quantity, "unit_price": unit_price, "auto_price": auto_price}
+    return {"symbol": symbol, "asset_type": asset_type, "quantity": quantity, "unit_price": unit_price,
+            "auto_price": auto_price}
 
 
 def create_holding(user_id, fields):
@@ -749,9 +757,10 @@ def create_holding(user_id, fields):
         if count >= MAX_HOLDINGS:
             raise ValueError(f"a portfolio can hold at most {MAX_HOLDINGS} assets")
         return dict(conn.execute(
-            "INSERT INTO holdings (portfolio_id, symbol, asset_type, quantity, unit_price, auto_price) VALUES (?, ?, ?, ?, ?, ?) "
-            f"RETURNING {HOLDING_COLUMNS}",
-            (portfolio_id, fields["symbol"], fields["asset_type"], fields["quantity"], fields["unit_price"], fields["auto_price"]),
+            "INSERT INTO holdings (portfolio_id, symbol, asset_type, quantity, unit_price, auto_price) "
+            f"VALUES (?, ?, ?, ?, ?, ?) RETURNING {HOLDING_COLUMNS}",
+            (portfolio_id, fields["symbol"], fields["asset_type"], fields["quantity"], fields["unit_price"],
+             fields["auto_price"]),
         ).fetchone())
 
 
@@ -829,8 +838,8 @@ def env_int(name, default):
 ANALYST_DAILY_LIMIT = env_int("ANALYST_DAILY_LIMIT", 100)   # questions per signed-in user per day
 GUEST_DAILY_LIMIT = env_int("GUEST_DAILY_LIMIT", 50)        # questions per guest per day
 # The whole site, per day. The owner's questions count toward it (they use the same Gemini quota),
-# but the owner is never refused. Keep it below the light model's
-# daily quota (500 on the free tier) plus Flash's (20), leaving some room for the owner.
+# but the owner is never refused. Keep it below the light model's daily quota (500 on the free tier)
+# plus Flash's (20), leaving some room for the owner.
 ANALYST_DAILY_TOTAL = env_int("ANALYST_DAILY_TOTAL", 480)
 # All guests together, per day. By default the same as the site total: no separate cap for guests.
 GUESTS_DAILY_TOTAL = env_int("GUESTS_DAILY_TOTAL", ANALYST_DAILY_TOTAL)
@@ -885,8 +894,8 @@ def reserve_question(user):
         if limit is not None and total > ANALYST_DAILY_TOTAL:  # the owner can always ask
             raise QuotaExceeded("quota_site")
         # Old days aren't needed any more
-        conn.execute("DELETE FROM analyst_usage WHERE day < ?", ((datetime.datetime.now(QUOTA_TZ)
-                                                                  - datetime.timedelta(days=7)).strftime("%Y-%m-%d"),))
+        week_ago = datetime.datetime.now(QUOTA_TZ) - datetime.timedelta(days=7)
+        conn.execute("DELETE FROM analyst_usage WHERE day < ?", (week_ago.strftime("%Y-%m-%d"),))
 
 
 def refund_question(user_id):
@@ -1023,7 +1032,8 @@ def portfolio_summary(holdings, currency="ILS"):
     lines = [f"Currency: {currency}", f"Total value: {sign}{total:,.2f}", "", "Holdings:"]
     for symbol, asset_type, qty, price, value in sorted(rows, key=lambda r: -r[4]):
         share = value / total * 100 if total else 0
-        lines.append(f"- {symbol} | type: {asset_type} | quantity: {qty:g} | unit price: {sign}{price:,.2f} | value: {sign}{value:,.2f} | {share:.1f}% of portfolio")
+        lines.append(f"- {symbol} | type: {asset_type} | quantity: {qty:g} | unit price: {sign}{price:,.2f} "
+                     f"| value: {sign}{value:,.2f} | {share:.1f}% of portfolio")
 
     by_type = {}
     for _, asset_type, _, _, value in rows:
@@ -1060,7 +1070,8 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
     (overload / timeout) still falls back to the backup model, and API errors are raised
     before the reply to the browser has started. A model that is only slow doesn't hold the user
     up either: after HEDGE_SECONDS the backup is asked as well, and the first to answer is used.
-    `info` (a dict) receives the model that answered and the milliseconds until its first piece. Yields nothing if the response was blocked or empty.
+    `info` (a dict) receives the model that answered and the milliseconds until its first piece.
+    Yields nothing if the response was blocked or empty.
     """
     contents = build_contents(question, holdings, context_messages, currency)
     config = genai_types.GenerateContentConfig(
@@ -1084,6 +1095,7 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
         started[model] = time.monotonic()
 
         def run():
+            """The thread's work: waits for the model's first piece and reports it."""
             first = chunks = error = None
             try:
                 chunks = gemini_client().models.generate_content_stream(model=model, contents=contents, config=config)
@@ -1220,7 +1232,7 @@ def quote(symbol):
 # ---------- Live portfolio prices ----------
 QUOTE_WORKERS = 8  # quotes fetched at the same time
 REFRESH_TIMEOUT = 12  # seconds; whatever has not arrived by then keeps its last known price
-LEGACY_PRICE_RATIO = 3
+LEGACY_PRICE_RATIO = 3  # an older holding follows the market only if its price is within this factor of it
 _quote_pool = ThreadPoolExecutor(QUOTE_WORKERS, thread_name_prefix="quote")
 
 
@@ -1289,7 +1301,8 @@ def add_sample_portfolio(user_id):
     quotes = live_quotes({symbol for symbol, _, _ in SAMPLE_HOLDINGS})
     if not quotes:
         raise RuntimeError("no market prices")
-    rows = [(symbol, kind, quantity, quotes[symbol]["priceILS"], 1) for symbol, kind, quantity in SAMPLE_HOLDINGS if symbol in quotes]
+    rows = [(symbol, kind, quantity, quotes[symbol]["priceILS"], 1)
+            for symbol, kind, quantity in SAMPLE_HOLDINGS if symbol in quotes]
     rows.append((SAMPLE_CASH[0], CASH_ASSET_TYPE, SAMPLE_CASH[1], 1, 0))
     with get_connection() as conn:
         portfolio_id = portfolio_id_for(conn, user_id)
@@ -1403,9 +1416,11 @@ def compare_portfolio(holdings, range_key, currency="ILS"):
         rates = values_on_grid(fx["times"], fx["prices"], grid)
 
     def in_currency(values):
+        """Values in ILS -> values in the display currency, at each time's own rate."""
         return [v / r for v, r in zip(values, rates)]
 
     def cumulative_returns(values):
+        """The change since the first value, for every value."""
         start = values[0]
         return [round(v / start - 1, 6) if start else 0.0 for v in values]
 
@@ -1437,8 +1452,11 @@ def json_default(value):
 
 
 def make_cookie(name, value, max_age, path="/"):
-    """A Set-Cookie value (max_age None = until the browser closes). HttpOnly: page scripts can't read it. SameSite=Lax: other sites can't send it
-    with their requests (it is still sent when Google redirects back to us). Secure: HTTPS only."""
+    """A Set-Cookie value (max_age None = until the browser closes).
+
+    HttpOnly: page scripts can't read it. SameSite=Lax: other sites can't send it with their requests
+    (it is still sent when Google redirects back to us). Secure: HTTPS only.
+    """
     parts = [f"{name}={value}", f"Path={path}", "HttpOnly", "SameSite=Lax"]
     if max_age is not None:  # without Max-Age the browser deletes the cookie when it closes
         parts.insert(2, f"Max-Age={max_age}")
@@ -1488,7 +1506,7 @@ def parse_holding_id(path):
     prefix = "/api/holdings/"
     rest = path[len(prefix):]
     if path.startswith(prefix) and rest.isascii() and rest.isdigit():
-        return int(path[len(prefix):])
+        return int(rest)
     return None
 
 
@@ -1528,13 +1546,14 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---------- Routing ----------
     def do_GET(self):
+        """Health check, sign-in, API reads, and otherwise a static file from public/."""
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/healthz":
             # Render's health check. It doesn't touch the database, so it never wakes Neon up.
             return self.send_json(200, {"ok": True})
         if parsed.path.startswith("/auth/"):
             return self.handle_auth(parsed)
-        if parsed.path == "/privacy":  # the public privacy policy (open without sign-in, linked from Google's sign-in screen)
+        if parsed.path == "/privacy":  # open without sign-in, and linked from Google's sign-in screen
             self.path = "/privacy.html"
             return super().do_GET()
         if not parsed.path.startswith("/api/"):
@@ -1542,6 +1561,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.handle_api(self.api_get, parsed)
 
     def do_POST(self):
+        """Signing out, guest entry and the API's POST endpoints."""
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/auth/logout":
             return self.handle_api(self.auth_logout, parsed)
@@ -1550,9 +1570,11 @@ class Handler(SimpleHTTPRequestHandler):
         self.handle_api(self.api_post, parsed)
 
     def do_PUT(self):
+        """The API's PUT endpoint."""
         self.handle_api(self.api_put, urllib.parse.urlparse(self.path))
 
     def do_DELETE(self):
+        """The API's DELETE endpoints."""
         self.handle_api(self.api_delete, urllib.parse.urlparse(self.path))
 
     def handle_api(self, method, parsed):
