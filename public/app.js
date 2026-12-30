@@ -768,7 +768,7 @@ const COMPARE_SERIES = {
   QQQM: { color: "var(--series-3)", width: 2 },
 };
 const seriesLabel = (key) => (key === "portfolio" ? t("yourPortfolio") : `100% ${key}`);
-// Chart geometry (SVG units); the right margin holds the end-of-line labels
+// Chart geometry (SVG units); the right margin holds the end-of-line labels and grows when they are longer
 const CMP = { w: 400, h: 230, left: 44, right: 62, top: 12, bottom: 26 };
 
 const compareState = { range: "1y", data: null, cache: {}, seq: 0 };
@@ -849,7 +849,12 @@ function renderComparison() {
   let lo = Math.min(0, ...all), hi = Math.max(0, ...all);
   const pad = (hi - lo) * 0.08 || 0.01;
   lo -= pad; hi += pad;
-  const plotW = CMP.w - CMP.left - CMP.right, plotH = CMP.h - CMP.top - CMP.bottom;
+  // The end-of-line labels ("Portfolio +7.5%") are measured first, so the margin always fits the longest one
+  const endLabel = (key) => `${key === "portfolio" ? t("portfolioShort") : key} ${signedPct(finals[key])}`;
+  compareSvg.innerHTML = data.series.map((s) => `<text class="end-label" visibility="hidden">${endLabel(s.key)}</text>`).join("");
+  const labelW = Math.max(...[...compareSvg.children].map((el) => el.getComputedTextLength()));
+  const right = Math.max(CMP.right, labelW + 10);
+  const plotW = CMP.w - CMP.left - right, plotH = CMP.h - CMP.top - CMP.bottom;
   const x = (i) => CMP.left + (n > 1 ? (i / (n - 1)) * plotW : plotW / 2);
   const y = (v) => CMP.top + (1 - (v - lo) / (hi - lo)) * plotH;
 
@@ -883,8 +888,7 @@ function renderComparison() {
   const ends = data.series.map((s) => ({ key: s.key, y: y(finals[s.key]) })).sort((a, b) => a.y - b.y);
   for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + 14);
   for (const e of ends) {
-    const name = e.key === "portfolio" ? t("portfolioShort") : e.key;
-    out += `<text class="end-label" x="${CMP.left + plotW + 6}" y="${e.y + 4}">${name} ${signedPct(finals[e.key])}</text>`;
+    out += `<text class="end-label" x="${CMP.left + plotW + 6}" y="${e.y + 4}">${endLabel(e.key)}</text>`;
   }
 
   // Hover layer: crosshair + one dot per line

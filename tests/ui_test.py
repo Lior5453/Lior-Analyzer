@@ -302,6 +302,13 @@ def run_checks():
             page.click(f".range-toggle [data-range=\"{rng}\"]")
             page.wait_for_function(f"document.querySelector('.range-toggle [data-range=\"{rng}\"]').getAttribute('aria-pressed') === 'true' && document.querySelectorAll('#compare-svg .cmp-line').length === 3", timeout=10000)
         check("compare: every range button works", True)
+        # The end-of-line labels stay inside the chart, in both languages (the English ones are longer)
+        labels_fit = "() => { const s = document.querySelector('#compare-svg').getBoundingClientRect(); return [...document.querySelectorAll('#compare-svg .end-label')].every((e) => e.getBoundingClientRect().right <= s.right); }"
+        fit = page.evaluate(labels_fit)
+        page.evaluate("setLang('en')")
+        fit_en = page.evaluate(labels_fit)
+        page.evaluate("setLang('he')")
+        check("compare: the labels aren't cut off", fit and fit_en)
         box = page.locator("#compare-svg").bounding_box()
         page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         check("compare: hover tooltip", page.is_visible("#compare-tooltip"))

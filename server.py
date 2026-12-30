@@ -982,9 +982,8 @@ ANALYST_SYSTEM = """You are an experienced investment analyst helping a private 
 With every request you receive the current portfolio data (assets, types, values and percentages) and the user's question.
 
 How to answer:
-- Answer in the same language as the user's latest question, like a normal chat (a question in Hebrew gets an answer in Hebrew,
-  a question in English gets an answer in English), even if the app or earlier messages are in another language.
-  Don't translate or repeat the question. If no question was typed, answer in {language}.
+- Write the whole answer, headings included, in {language}, even if asset names or earlier messages are in another language.
+  Don't translate or repeat the question.
 - Write in simple and clear language.
 - Base your analysis on the actual data: cite numbers and percentages from the portfolio.
 - Address diversification (concentration in a single asset or asset type), risk level, currency exposure and liquidity, as relevant to the question.
@@ -1049,6 +1048,21 @@ def portfolio_summary(holdings, currency="ILS"):
 ANSWER_LANGUAGES = {"he": "Hebrew", "en": "English"}
 
 
+def answer_language(question, lang):
+    """The language to answer in, as named in the instructions to Gemini: the question's own language.
+
+    It is decided here because the model, left to choose, sometimes answered English questions in Hebrew.
+    Symbols in capitals (SPY, TEVA.TA) don't count as words, so "מה דעתך על SPY" is a Hebrew question.
+    """
+    hebrew = len(re.findall(r"[\u05d0-\u05ea]+", question))
+    other = len(re.findall(r"[^\W\d_\u05d0-\u05ea]*[^\W\d_A-Z\u05d0-\u05ea][^\W\d_\u05d0-\u05ea]*", question))
+    if not hebrew and not other:  # nothing typed, or only symbols and numbers
+        return ANSWER_LANGUAGES.get(lang, "Hebrew")
+    if hebrew >= other:
+        return "Hebrew"
+    return "the language of the user's latest question (English for a question in English; not Hebrew)"
+
+
 def build_contents(question, holdings, context_messages, currency="ILS"):
     """Builds the Gemini request: the context window, then the new question with the current portfolio."""
     contents = []
@@ -1075,7 +1089,7 @@ def analyze_stream(question, holdings, context_messages, lang="he", currency="IL
     """
     contents = build_contents(question, holdings, context_messages, currency)
     config = genai_types.GenerateContentConfig(
-        system_instruction=ANALYST_SYSTEM.replace("{language}", ANSWER_LANGUAGES.get(lang, "Hebrew")),
+        system_instruction=ANALYST_SYSTEM.replace("{language}", answer_language(question, lang)),
         max_output_tokens=16000,
         # Low thinking: answers 2-3x faster than the default (dynamic) thinking, with similar quality here.
         thinking_config=genai_types.ThinkingConfig(thinking_level=THINKING_LEVEL),
