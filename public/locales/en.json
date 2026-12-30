@@ -273,7 +273,10 @@
     "🗑️ Delete the account and all its data in two clicks"
   ],
   "lpOr": "or",
-  "lpFooter": "Built by Lior",
+  "lpAboutName": "Hi, I'm Lior Rubin",
+  "lpAboutRole": "Computer Science student at Reichman University, looking for a junior software engineering position.",
+  "lpAboutText": "This site is my personal project, from idea to production, built with AI coding agents: I defined the requirements, guided the design, reviewed the changes and tested the result.",
+  "lpFooter": "Built by Lior Rubin",
   "kpiValue": "Portfolio value",
   "kpiHoldings": "{0} holdings · {1} types",
   "kpiReturn": "Return · 12 months",
