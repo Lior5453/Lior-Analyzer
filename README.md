@@ -13,9 +13,9 @@
 ![Render](https://img.shields.io/badge/Hosted%20on-Render-46E3B7?logo=render&logoColor=black)
 ![Google OAuth](https://img.shields.io/badge/Sign--in-Google%20OAuth-4285F4?logo=google&logoColor=white)
 
-<img src="docs/demo.gif" width="860" alt="A short tour of the site: entering as a guest, loading a sample portfolio, comparing it with the S&P 500, an answer from the AI analyst, and the switch to Hebrew">
+https://github.com/user-attachments/assets/cd65f0e3-3790-44bb-be88-c556a0237824
 
-<br><sub>An 18-second tour, with sample prices and a sample AI answer.</sub>
+<sub>Press play for a one-minute tour of the whole site, with sample prices and a sample AI answer.</sub>
 
 </div>
 
@@ -150,7 +150,7 @@ python tests/ui_test.py                                 # the whole site in a re
 ```bash
 python tests/smoke_test.py "postgresql://..."   # the same checks on an empty TEST PostgreSQL database
 python tests/ui_test.py --serve                 # only start the test server, at http://localhost:8766
-python tests/capture_media.py                   # record the GIF at the top of this page (needs ffmpeg)
+python tests/capture_media.py                   # record the video at the top of this page (needs ffmpeg)
 ```
 
 </details>
@@ -179,8 +179,8 @@ Lior-Analyzer/
 ├── tests/
 │   ├── smoke_test.py    # End-to-end security and flow checks (no browser)
 │   ├── ui_test.py       # Clicks through the whole site in a real browser (Playwright)
-│   └── capture_media.py # Records the README's GIF
-├── docs/                # SETUP.md (run, deploy), REFERENCE.md (features, schema, API), demo.gif
+│   └── capture_media.py # Records the README's video
+├── docs/                # SETUP.md (run, deploy), REFERENCE.md (features, schema, API), demo.mp4
 ├── render.yaml          # Render Blueprint: how the live site is built and run
 ├── requirements.txt     # Python dependencies (Gemini SDK, PostgreSQL driver)
 └── .env.example         # Settings template (copy to .env, which is git-ignored)
